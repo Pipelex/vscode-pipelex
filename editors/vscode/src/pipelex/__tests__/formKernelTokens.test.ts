@@ -57,10 +57,45 @@ const RENDERER_STYLES = [
 ].map(p => path.join(NODE_MODULES, p));
 
 /**
- * Set at runtime by Radix on its own elements, never by a stylesheet. Reading
- * one the host has not defined is correct and expected.
+ * Set at runtime on the kernel's own elements, never by a stylesheet: by Radix
+ * (`--radix-*`), and by the kernel's frame watch (`--mthds-frame-top` and
+ * `--mthds-frame-bottom`, the part of a chat host's frame on screen, which fall
+ * back to `0px`, the viewport's edges). Reading one the host has not defined
+ * is correct and expected.
  */
-const RUNTIME_TOKEN = /^--radix-/;
+const RUNTIME_TOKEN = /^--(radix|mthds-frame)-/;
+
+/**
+ * The kernel's optional tokens, outside its `theme.css` contract by design
+ * (`@pipelex/mthds-form`'s `docs/theming.md`, "Link, selected and focus" and
+ * "Style tokens"): a branding host writes a team's accent and app style onto
+ * them, and a host that defines none renders as it did, because every read
+ * carries the expression it replaced. Those fallbacks are what this webview
+ * wants: `--link` and `--selected` fall back through `--primary`,
+ * `--panel-fill` and `--panel-edge` through `--card` and `--border`, all of
+ * which the shell maps onto the graph palette, so they follow the in-graph
+ * toggle already; the rest are a face, a weight, a tracking, a width or a
+ * shadow, which no theme changes. Defining one here would not merely be
+ * redundant: `--heading-weight` alone stands for three different weights.
+ */
+const OPTIONAL_KERNEL_TOKENS = new Set([
+    '--link',
+    '--selected',
+    '--font-heading',
+    '--heading-weight',
+    '--heading-tracking',
+    '--panel-fill',
+    '--panel-edge',
+    '--panel-edge-width',
+    '--panel-shadow',
+    '--action-shadow',
+]);
+
+/** Every `var()` read of `token` in `css`, with what follows its name. */
+function readsOf(css: string, token: string): string[] {
+    const escaped = token.replace(/[-]/g, '\\-');
+    return [...css.matchAll(new RegExp(`var\\(${escaped}\\s*([,)])\\s*([^)]?)`, 'g'))].map(m => m[1] + m[2]);
+}
 
 /**
  * Tailwind's own internals: per-utility state (`--tw-*`) and the preflight's
@@ -114,7 +149,7 @@ describe('the form kernel token map in shell.css', () => {
         }
 
         const mustBeInShell = [...required]
-            .filter(t => !supplied.has(t) && !RUNTIME_TOKEN.test(t) && !TAILWIND_INTERNAL.test(t))
+            .filter(t => !supplied.has(t) && !RUNTIME_TOKEN.test(t) && !TAILWIND_INTERNAL.test(t) && !OPTIONAL_KERNEL_TOKENS.has(t))
             .sort();
 
         // If this is empty the test has stopped testing anything — most likely
@@ -123,6 +158,24 @@ describe('the form kernel token map in shell.css', () => {
 
         const defined = tokensDefined(shellCss);
         expect([...mustBeInShell].filter(t => !defined.has(t))).toEqual([]);
+    });
+
+    it('leaves the kernel\'s optional tokens to their fallbacks, which the kernel still carries on every read', () => {
+        const kernelCss = fs.readFileSync(kernelStylesPath(), 'utf-8');
+        const shellCss = fs.readFileSync(SHELL_CSS, 'utf-8');
+
+        for (const token of OPTIONAL_KERNEL_TOKENS) {
+            const reads = readsOf(kernelCss, token);
+            // A token the kernel stopped reading is a stale entry: drop it from
+            // the list rather than let it hide a token of the same name later.
+            expect(reads.length, `the kernel no longer reads ${token}`).toBeGreaterThan(0);
+            // The exemption holds only while every read falls back to something:
+            // a read with no fallback, or an empty one, would paint nothing here.
+            for (const read of reads) {
+                expect(read, `a read of ${token} has no fallback`).toMatch(/^,[^)\s]/);
+            }
+            expect(tokensDefined(shellCss).has(token), `shell.css defines the optional ${token}`).toBe(false);
+        }
     });
 
     it('scopes the token map to the graph container, so it follows the in-graph theme', () => {
