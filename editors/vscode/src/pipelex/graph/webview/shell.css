@@ -75,7 +75,15 @@ body.vscode-high-contrast-light {
    kernel's `./generative` components read (`--card-foreground`, the
    `--primary-foreground` and `--secondary` pairs), which nothing in this
    webview mounts today: the requirement is the sheet the webview loads, not the
-   components that happen to render. */
+   components that happen to render.
+
+   The kernel's optional tokens are deliberately absent: `--link`,
+   `--selected`, the heading tokens, the panel tokens and `--action-shadow`,
+   which a branding host writes a team's accent and app style onto. Each read
+   carries the value it replaced, and those values already follow this block
+   (`--link` and `--selected` through `--primary`, `--panel-fill` and
+   `--panel-edge` through `--card` and `--border`) or are a face, a weight or
+   a shadow no theme changes. The same test holds that list. */
 .react-flow-container {
     /* Surfaces and the text on them. */
     --background: var(--surface-panel);
@@ -97,13 +105,17 @@ body.vscode-high-contrast-light {
     --accent-foreground: var(--text-primary);
 
     /* `--primary` carries the kernel's active/selected state, and its
-       foreground is the palette's own text-on-accent. `--destructive` is only
-       ever a text, border or ring colour in the controls this panel renders,
-       never a fill (the sheet's destructive fills belong to the `./generative`
-       components), so the palette's error hue reads correctly at both themes. */
+       foreground is the palette's own text-on-accent. `--destructive` is
+       only ever a text, border or ring colour in the controls this panel renders,
+       so the palette's error hue reads correctly at both themes. The sheet's
+       one reader of `--destructive-foreground` is the run form's
+       delete-example dialog, which this webview never mounts; it is mapped
+       anyway because the sheet reads it, to the same text-on-accent, which
+       reads on the pale dark-theme red and on the deep light-theme one alike. */
     --primary: var(--color-accent-strong);
     --primary-foreground: var(--text-on-accent);
     --destructive: var(--color-error);
+    --destructive-foreground: var(--text-on-accent);
 
     /* shadcn's `--secondary` is a subdued chip fill, such as a secondary badge:
        the palette's pill surface, with the strong text `--accent` uses. */
