@@ -4,7 +4,11 @@
 
 ### Changed
 
-- **Bundled MTHDS schema follows pipelex v0.110.0, which checks a structure field's `item_type` and `value_type` (Breaking)**: `plxt`, the editor, `pipelex-tools-py` and `@pipelex/tools-wasm` now accept only `text`, `list`, `dict`, `integer`, `boolean`, `number`, `date`, `datetime`, `time`, `concept` or `Any` as a concept structure field's `item_type` or `value_type`, where they accepted any string, matching what pipelex validates. A bundle that declares another value now fails `plxt lint` and is flagged in the editor; nothing is added or renamed. The vendored MTHDS Test Corpus is pipelex v0.110.0's, whose structured-output entry now names its list items with `item_type = "concept"` and `item_concept_ref`.
+- **Bundled MTHDS schema follows pipelex v0.122.0, which checks a structure field's `item_type` and `value_type` and accepts the MTHDS 9.2.0 keys (Breaking)**: `plxt`, the editor, `pipelex-tools-py` and `@pipelex/tools-wasm` now accept only `text`, `list`, `dict`, `integer`, `boolean`, `number`, `date`, `datetime`, `time`, `concept` or `Any` as a concept structure field's `item_type` or `value_type`, where they accepted any string, so a bundle that declares another value now fails `plxt lint` and is flagged in the editor. They now accept what MTHDS 9.2.0 adds, which they flagged as unexpected: a field's and an expanded input slot's contract facts (`minimum`, `maximum`, `exclusive_minimum`, `exclusive_maximum`, `min_length`, `max_length`, `pattern`, `format`, `unit`, `aggregate`, `examples`), a concept's `unit`, an input slot's `description` and `choices`, `choices` options written as `{ value, label, description, tone }` tables, a pipe's `activity` and an operator's `output_filename`, and `PipeCondition` outcomes written as `{ pipe, label, description, tone }` tables. The vendored MTHDS Test Corpus is pipelex v0.122.0's, whose structured-output entry names its list items with `item_type = "concept"` and `item_concept_ref`, and which gains the entries for the 9.2.0 keys.
+
+### Fixed
+
+- **The editor no longer paints a one-word value of the MTHDS 9.2.0 keys as a concept**: `unit = "EUR"`, an option's `label` or `value`, a one-word `activity` or `output_filename`, and a `pattern` or `format` written in capitals were coloured as concept references, because the grammar treats a lowercase key with a PascalCase value as a concept unless the key is listed as one that never holds a concept; those keys are now listed.
 
 ## [0.22.2] - 2026-11-17
 
