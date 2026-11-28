@@ -106,11 +106,12 @@ body.vscode-high-contrast-light {
 
     /* `--primary` carries the kernel's active/selected state, and its
        foreground is the palette's own text-on-accent. `--destructive` is
-       mostly a text, border or ring colour in the controls this panel renders,
-       so the palette's error hue reads correctly at both themes; where the
-       sheet does fill with it, a destructive button, its text is
-       `--destructive-foreground`, the same text-on-accent, which reads on the
-       pale dark-theme red and on the deep light-theme one alike. */
+       only ever a text, border or ring colour in the controls this panel renders,
+       so the palette's error hue reads correctly at both themes. The sheet's
+       one reader of `--destructive-foreground` is the run form's
+       delete-example dialog, which this webview never mounts; it is mapped
+       anyway because the sheet reads it, to the same text-on-accent, which
+       reads on the pale dark-theme red and on the deep light-theme one alike. */
     --primary: var(--color-accent-strong);
     --primary-foreground: var(--text-on-accent);
     --destructive: var(--color-error);

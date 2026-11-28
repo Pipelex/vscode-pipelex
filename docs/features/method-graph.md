@@ -58,7 +58,7 @@ The same domain rigor applies to **navigation and chips**. Static-issue rows res
 
 ## Graph styles
 
-Since `@pipelex/mthds-ui` v0.30.0 `GraphViewer` draws a graph in one of several styles, and this extension offers them all. `detailed` is the drawing every graph had before styles existed: pipe cards with their inputs, outputs and settings, a node for every value, controller groups. `simple` is a flowchart in plain words, for a reader who does not write methods: each step titled by its pipe's `description`, only the method's inputs and final output drawn as data, every other value an arrow, conditions as decisions and batches as "for each". mthds-ui's `docs/graph-styles.md` describes what each style draws; the extension only chooses which one.
+Since `@pipelex/mthds-ui` v0.30.0 `GraphViewer` draws a graph in one of several styles, and this extension offers them all. `detailed` is the drawing every graph had before styles existed: pipe cards with their inputs, outputs and settings, a node for every value, controller groups. `simple` is a flowchart in plain words, for a reader who does not write methods: each step titled by its pipe's `activity` when the method states one, else its `description`, only the method's inputs and final output drawn as data, every other value an arrow, conditions as decisions and batches as "for each". mthds-ui's `docs/graph-styles.md` describes what each style draws; the extension only chooses which one.
 
 **The `pipelex.graph.style` setting is the style a graph opens in**, `detailed` by default. `resolveGraphConfig` reads it, guarded by `isGraphStyle` so a value naming a style this extension does not contribute falls back to `detailed`, and the panel sends it as `config.graphStyle` on `setData`. It has no `pipelex.toml` source.
 
@@ -68,7 +68,7 @@ There is no live listener for the setting. Editing `pipelex.graph.style` while a
 
 Three lists name the styles: mthds-ui's registry, the host's `GRAPH_STYLE_IDS` in `graphConfig.ts` (local, so the extension host never imports the webview package), and the setting's `enum`. `graphStyleSetting.test.ts` holds all three equal. A style mthds-ui adds later turns that test red on the bump that brings it in, rather than appearing in the menu, being written to a setting that flags it as invalid, and being refused on the next open.
 
-Navigation and validation work the same in both styles. A simple-style step keeps its node id from the spec and carries its `pipeCode`, so clicking it opens the same detail panel and jumps to the same declaration. A validation issue pinned to a node the simple style does not draw, such as a binding step or a pipe inside a folded sub-method, badges the node drawn in its place; mthds-ui resolves that, and the extension fills the issue's target exactly as before.
+Navigation and validation work the same in both styles. A simple-style step keeps its node id from the spec and carries its `pipeCode`, so clicking it jumps to the same declaration. The panel it opens is the simple style's own, since mthds-ui v0.45.0: what the step uses and produces in plain words, with the detailed style's panel folded under "Technical details". A validation issue pinned to a node the simple style does not draw, such as a binding step or a pipe inside a folded sub-method, badges the node drawn in its place; mthds-ui resolves that, and the extension fills the issue's target exactly as before.
 
 ## Data nodes and the detail panel
 
@@ -91,6 +91,8 @@ A missing pair is silent, because it is the ordinary case. Anything else — unr
 **One node kind keeps the floor even with artifacts present.** The artifacts are keyed by the pipe refs the *method* declares, while a run's graphspec also contains the pipes the runtime synthesises — a batch wrapper such as `cv_batch_screening.process_cv_batch`. Nothing authored describes those, so no contract exists to join against and their data nodes show the structure table. That is correct, not a gap to close here.
 
 **The `.mthds` editor path is unchanged, and correctly so.** Its graph is built statically from bundle text, so there is no run data to show and the structure table is the right rendering. The reader is never consulted for one.
+
+**A failed node's `error` must be an MTHDS problem document.** Since mthds-ui v0.36.0 `GraphViewer` validates it, and a run graph whose failed node carries the `{ error_type, message, stack }` shape pipelex wrote before v0.90.0 is refused: the panel shows an alert saying the graph could not be drawn instead of the graph. The extension passes a run's graphspec through unchanged and does not convert the old shape, so such a file is redrawn by rerunning the method with pipelex v0.90.0 or later. A graphspec with no failed node draws whichever pipelex wrote it.
 
 ### Styling the panel: the form kernel's token map
 

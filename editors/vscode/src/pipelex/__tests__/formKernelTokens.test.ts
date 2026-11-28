@@ -54,6 +54,7 @@ const RENDERER_STYLES = [
     '@pipelex/mthds-ui/dist/graph/react/detail/DetailPanel.css',
     '@pipelex/mthds-ui/dist/graph/react/viewer/GraphToolbar.css',
     '@pipelex/mthds-ui/dist/graph/react/styles/simple/SimpleStyle.css',
+    '@pipelex/mthds-ui/dist/graph/react/styles/simple/SimpleDetailPanel.css',
 ].map(p => path.join(NODE_MODULES, p));
 
 /**
@@ -91,10 +92,45 @@ const OPTIONAL_KERNEL_TOKENS = new Set([
     '--action-shadow',
 ]);
 
-/** Every `var()` read of `token` in `css`, with what follows its name. */
-function readsOf(css: string, token: string): string[] {
-    const escaped = token.replace(/[-]/g, '\\-');
-    return [...css.matchAll(new RegExp(`var\\(${escaped}\\s*([,)])\\s*([^)]?)`, 'g'))].map(m => m[1] + m[2]);
+/**
+ * The optional colour tokens, each with the shell-mapped token its fallback
+ * must go through. That chain is what makes leaving them undefined follow the
+ * in-graph toggle; a fallback that went straight to a literal colour would
+ * paint the kernel's light palette on the dark theme, so these are held to it.
+ */
+const OPTIONAL_COLOUR_FALLBACK: Record<string, string> = {
+    '--link': '--primary',
+    '--selected': '--primary',
+    '--panel-fill': '--card',
+    '--panel-edge': '--border',
+};
+
+/**
+ * The fallback of every `var()` read of `token` in `css`: the text after the
+ * comma up to the parenthesis that closes that `var(`, nested ones included,
+ * or `null` for a read with no fallback.
+ */
+function fallbacksOf(css: string, token: string): (string | null)[] {
+    const opener = `var(${token}`;
+    const fallbacks: (string | null)[] = [];
+    for (let at = css.indexOf(opener); at !== -1; at = css.indexOf(opener, at + opener.length)) {
+        let i = at + opener.length;
+        // `var(--link-x` is another token, not a read of `--link`.
+        if (/[a-zA-Z0-9-]/.test(css[i] ?? '')) continue;
+        while (css[i] === ' ') i++;
+        if (css[i] !== ',') {
+            fallbacks.push(null);
+            continue;
+        }
+        const start = i + 1;
+        let depth = 1;
+        for (i = start; i < css.length && depth > 0; i++) {
+            if (css[i] === '(') depth++;
+            else if (css[i] === ')') depth--;
+        }
+        fallbacks.push(css.slice(start, i - 1).trim());
+    }
+    return fallbacks;
 }
 
 /**
@@ -165,17 +201,33 @@ describe('the form kernel token map in shell.css', () => {
         const shellCss = fs.readFileSync(SHELL_CSS, 'utf-8');
 
         for (const token of OPTIONAL_KERNEL_TOKENS) {
-            const reads = readsOf(kernelCss, token);
+            const fallbacks = fallbacksOf(kernelCss, token);
             // A token the kernel stopped reading is a stale entry: drop it from
             // the list rather than let it hide a token of the same name later.
-            expect(reads.length, `the kernel no longer reads ${token}`).toBeGreaterThan(0);
+            expect(fallbacks.length, `the kernel no longer reads ${token}`).toBeGreaterThan(0);
             // The exemption holds only while every read falls back to something:
             // a read with no fallback, or an empty one, would paint nothing here.
-            for (const read of reads) {
-                expect(read, `a read of ${token} has no fallback`).toMatch(/^,[^)\s]/);
+            const through = OPTIONAL_COLOUR_FALLBACK[token];
+            for (const fallback of fallbacks) {
+                expect(fallback, `a read of ${token} has no fallback`).toBeTruthy();
+                // And a colour token's fallback goes through the token the shell
+                // maps, so it follows the in-graph toggle.
+                if (through) {
+                    expect(fallback, `a read of ${token} falls back past ${through}`).toContain(`var(${through}`);
+                }
             }
             expect(tokensDefined(shellCss).has(token), `shell.css defines the optional ${token}`).toBe(false);
         }
+    });
+
+    it('reads a fallback whole, so a literal colour behind an optional colour token is caught', () => {
+        expect(fallbacksOf('a{color:var(--link,var(--primary,#18181b))}', '--link')).toEqual(['var(--primary,#18181b)']);
+        expect(fallbacksOf('a{color:var(--link, #18181b)}', '--link')).toEqual(['#18181b']);
+        expect(fallbacksOf('a{color:var(--link)}', '--link')).toEqual([null]);
+        expect(fallbacksOf('a{color:var(--link,)}', '--link')).toEqual(['']);
+        expect(fallbacksOf('a{color:var(--link-x,red)}', '--link')).toEqual([]);
+        expect(fallbacksOf('a{background:var(--selected,color-mix(in oklab,var(--primary,#18181b) 10%,transparent))}', '--selected'))
+            .toEqual(['color-mix(in oklab,var(--primary,#18181b) 10%,transparent)']);
     });
 
     it('scopes the token map to the graph container, so it follows the in-graph theme', () => {
