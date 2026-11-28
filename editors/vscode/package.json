@@ -2,7 +2,7 @@
   "name": "pipelex",
   "displayName": "Pipelex",
   "description": "Pipelex extension for the MTHDS language",
-  "version": "0.23.0",
+  "version": "0.24.0",
   "repository": {
     "url": "https://github.com/Pipelex/vscode-pipelex"
   },
@@ -872,7 +872,7 @@
   },
   "dependencies": {
     "@pipelex/lsp": "portal:../../js/lsp",
-    "@pipelex/mthds-ui": "npm:0.31.0",
+    "@pipelex/mthds-ui": "npm:0.60.1",
     "@pipelex/sdk": "0.50.0",
     "deep-equal": "^2.2.3",
     "encoding": "^0.1.13",
