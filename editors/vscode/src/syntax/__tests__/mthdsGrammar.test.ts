@@ -301,6 +301,13 @@ describe('MTHDS TextMate grammar — concept-value entry patterns (inputs etc.)'
     const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
     expect(concept.length).toBe(0);
   });
+
+  it('does NOT apply concept coloring to template_role = "Letterhead"', () => {
+    const line = 'template_role = "Letterhead"';
+
+    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
+    expect(concept.length).toBe(0);
+  });
 });
 
 describe('MTHDS TextMate grammar — model reference patterns', () => {
