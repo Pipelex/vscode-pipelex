@@ -1,5 +1,11 @@
 # Pipelex IDE Extension and `plxt` CLI Changelog
 
+## [0.24.1] - 2026-11-30
+
+### Changed
+
+- **Bundled MTHDS schema follows pipelex v0.123.0, which adds a `PipeDocGen`'s `template_role`**: `plxt`, the editor, `pipelex-tools-py` and `@pipelex/tools-wasm` now accept the optional string `template_role` on a `PipeDocGen`, such as `template_role = "letterhead"`, which names a template role that whoever runs the method binds an office template to for the run, where they flagged it as "Additional properties are not allowed" although pipelex validates and runs it. The editor also paints a capitalised role such as `"Letterhead"` as a plain string rather than a concept. Nothing is removed or renamed, so a bundle that linted before still lints. (plxt 0.15.1, pipelex-tools-py 0.8.1, @pipelex/tools-wasm 0.7.1)
+
 ## [0.24.0] - 2026-11-28
 
 ### Changed

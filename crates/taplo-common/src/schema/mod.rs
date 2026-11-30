@@ -2151,4 +2151,57 @@ steps = [{ pipe = "ask", from = "invoice.total", result = "answer" }]
             }
         }
     }
+
+    /// A `PipeDocGen` step naming a `template_role` validates: the host running the method
+    /// binds an office template to that role for the run, and the step keeps its
+    /// `template_file` as the fallback. A copy of the schema older than pipelex#1650 refused
+    /// the key as an additional property, so `plxt lint` and the save hooks that run it
+    /// rejected a method pipelex validates and runs.
+    #[tokio::test]
+    async fn mthds_doc_gen_template_role_validates() {
+        let env = MockEnv {
+            files: std::collections::HashMap::new(),
+        };
+        let schemas = super::Schemas::new(env, None);
+        let schema_url: Url = super::builtins::MTHDS_SCHEMA_URL.parse().unwrap();
+        schemas
+            .add_schema(&schema_url, super::builtins::mthds_schema())
+            .await;
+
+        let valid = r#"
+domain = "letters"
+
+[pipe.print_letter]
+type          = "PipeDocGen"
+description   = "Print the letter on the organization's letterhead"
+inputs        = { letter = "Text" }
+output        = "Document"
+format        = "docx"
+template_role = "letterhead"
+template_file = "letter.docx"
+"#;
+        let dom = taplo::parser::parse(valid).into_dom();
+        let errors = schemas.validate_root(&schema_url, &dom).await.unwrap();
+        let messages: Vec<String> = errors
+            .iter()
+            .map(super::NodeValidationError::display_message)
+            .collect();
+        assert!(
+            messages.is_empty(),
+            "a PipeDocGen naming a template_role should validate — got: {messages:?}",
+        );
+
+        // The schema types the key as a string, so a role written as a number is refused at it.
+        let not_a_string = valid.replace(r#""letterhead""#, "42");
+        let dom = taplo::parser::parse(&not_a_string).into_dom();
+        let errors = schemas.validate_root(&schema_url, &dom).await.unwrap();
+        let locations: Vec<Option<String>> = errors
+            .iter()
+            .map(super::NodeValidationError::instance_location)
+            .collect();
+        assert!(
+            locations.contains(&Some("pipe.print_letter.template_role".to_string())),
+            "a non-string template_role should be refused at its key — got: {locations:?}",
+        );
+    }
 }
