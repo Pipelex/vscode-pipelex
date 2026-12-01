@@ -40,7 +40,7 @@ export UV_PYTHON := $(PYTHON_VERSION)
 # ── Targets ──────────────────────────────────────────────────────────────────
 
 .PHONY: help sync-grammar s update-schema up
-.PHONY: build cli pipelex-tools pipelex-lib pipelex-lib-smoke env lock ext ext-deps lsp-types tools-wasm ext-install ext-uninstall vsix clean check check-no-local-deps fmt-check fmt lint plxt-lint docs setup-hooks
+.PHONY: build cli pipelex-tools pipelex-lib pipelex-lib-smoke env lock ext ext-deps lsp-types tools-wasm ext-install ext-uninstall vsix clean check agent-check check-compile typecheck-ext check-no-local-deps fmt-check fmt lint plxt-lint docs setup-hooks
 .PHONY: test test-all test-taplo test-taplo-common test-taplo-lsp test-lsp-async-stub test-pipelex-common test-pipelex-cli test-pipelex-py test-pipelex-tools-wasm test-tools-wasm-js test-ext test-pipelex-lib
 .PHONY: use-local use-npm ul un
 
@@ -212,14 +212,24 @@ check-no-local-deps: ## Fail if mthds-ui is neither the npm spec nor a full-SHA 
 setup-hooks: ## Configure git to use .githooks/ for hooks
 	@git config core.hooksPath .githooks
 
-check: check-no-local-deps fmt-check lint test ## Full quality gate (format + lint + test + compilation)
+typecheck-ext: lsp-types ## Type-check the VS Code extension (tsc only, no vitest)
+	cd $(EXT_DIR) && yarn typecheck
+
+check-compile: ## Locked compile checks: the CLI, the PyO3 bindings and every WASM crate
 	cargo check -p pipelex-cli --locked
 	cargo check -p pipelex-py --locked
 	# The feature-on PyO3 path is already compiled (and lock-checked) by the
 	# `cargo clippy -p pipelex-py --features python --locked` step in `lint`.
-	# Check all WASM crates so `make check` is the full WASM compile gate
+	# Check all WASM crates so this is the full WASM compile gate
 	# (taplo-wasm is upstream, pipelex-wasm and pipelex-tools-wasm are ours).
 	cargo check -p taplo-wasm -p pipelex-wasm -p pipelex-tools-wasm --target wasm32-unknown-unknown --locked
+
+# `agent-check` is everything `check` runs except the test suites: the local
+# gate before every push. In this public repository the suites run in CI on the
+# pull request (check.yml and test-all.yml), not on the laptop.
+agent-check: check-no-local-deps fmt-check lint typecheck-ext check-compile ## Local pre-push gate: every non-test step of `check` (format, lint, tsc, compile)
+
+check: agent-check test ## Full quality gate (format + lint + compilation + every test suite), as CI runs it
 
 # ── Misc ─────────────────────────────────────────────────────────────────────
 

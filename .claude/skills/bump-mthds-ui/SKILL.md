@@ -129,10 +129,11 @@ The lockfile is not optional: both required PR gates run `cd editors/vscode && y
 
 ```bash
 make ext                                   # WASM bundle + rollup + the esbuild webview bundle
-make check                                 # check-no-local-deps, fmt, clippy, every suite, WASM compile
+make agent-check                           # check-no-local-deps, fmt, clippy, yarn typecheck, WASM compile
+make test-ext                              # yarn typecheck + the extension's vitest suite: the focused run for this bump
 ```
 
-`make check` is the CI gate, so a green run here means a green run there. Reach for `make test-ext` (`yarn typecheck` + vitest) when iterating on a type error and you do not want to wait for the Rust half.
+`make agent-check` is every non-test step of `make check`, CI's gate. In this public repository the whole suite is not run locally: push, open the pull request as a draft, and let `check.yml` and `test-all.yml` run it there. `make test-ext` is the focused run this bump needs, and the fast loop while fixing a type error.
 
 What each part actually proves for this bump:
 

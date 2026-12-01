@@ -10,7 +10,7 @@ How to build and install the Pipelex extension and CLI from source for local tes
 - [uv](https://docs.astral.sh/uv/), for the Python wheels only (`make env` installs it with uv's installer script when it is missing)
 - A VS Code-compatible IDE (VS Code, Cursor, Windsurf, etc.)
 
-You do not choose the Rust version: `rust-toolchain.toml` pins the release CI uses, with Clippy, rustfmt and the `wasm32-unknown-unknown` target, and rustup installs it on the first `cargo` command you run inside the repository, so your `make check` lints exactly as CI does. If your rustup does not install it by itself, run `rustup toolchain install` in the repository. Why it is pinned and how the pin moves is in [`ci-and-branch-protection.md`](ci-and-branch-protection.md#the-rust-toolchain).
+You do not choose the Rust version: `rust-toolchain.toml` pins the release CI uses, with Clippy, rustfmt and the `wasm32-unknown-unknown` target, and rustup installs it on the first `cargo` command you run inside the repository, so your `make agent-check` lints exactly as CI does. If your rustup does not install it by itself, run `rustup toolchain install` in the repository. Why it is pinned and how the pin moves is in [`ci-and-branch-protection.md`](ci-and-branch-protection.md#the-rust-toolchain).
 
 You do not choose the Python version either. The targets that build the Python wheels into `.venv`, such as `make pipelex-tools`, `make pipelex-lib`, `make test-all` and `make build`, first run `make env`, which creates `.venv` with uv on the interpreter that `.python-version` at the repository root names and installs `maturin` into it, and CI reads the same file. `make env` also rebuilds a `.venv` that was made on another Python, `maturin` included, so the next of those targets you run moves an older environment onto the pin. To try another version, run one of them with `PYTHON_VERSION` set, such as `PYTHON_VERSION=3.12 make test-all` (or set `UV_PYTHON`), and the next one you run without it returns `.venv` to the pin. The release jobs that test the published wheels name their own Python and do not follow this file (see [`release-publishing.md`](release-publishing.md)).
 
@@ -38,10 +38,15 @@ Run `make help` to see all targets. Here are the key ones:
 | `make test` | Run all fast tests (every Rust crate with tests + extension) and type-check the extension. Aggregates the per-package `test-*` targets |
 | `make test-<package>` | Run one package's tests: `test-taplo`, `test-taplo-common`, `test-taplo-lsp`, `test-lsp-async-stub`, `test-pipelex-common`, `test-pipelex-cli`, `test-pipelex-py`, `test-ext`, `test-pipelex-lib` |
 | `make test-all` | `make test` plus `test-pipelex-lib` (Python smoke test — builds the library wheel with the `maturin` that `make env` installs in `.venv`, so it's excluded from plain `make test`) |
-| `make check` | Full quality gate: format + lint + all tests (incl. extension type-check) + compilation checks (CLI + WASM) |
+| `make agent-check` | Local pre-push gate: everything `make check` runs except the test suites (format + lint + extension type-check + locked compilation checks for the CLI, the PyO3 bindings and WASM) |
+| `make check` | Full quality gate, as CI runs it: `make agent-check` plus every test suite |
 | `make clean` | Remove all build artifacts |
 
 `make vsix` runs the `@vscode/vsce` in the extension's own devDependencies (`yarn vsce package`), so packaging needs no global install and every machine packages with the same pinned version. One of vsce's dependencies, `keytar`, is a native module it loads only to read a stored publisher token; its build is disabled through `dependenciesMeta` in `editors/vscode/package.json` so a cold `yarn install` never compiles it. Nothing we run needs it — `vsce package` does not touch the credential store, and CI publishes with an explicit token.
+
+## Checks before a pull request
+
+In this public repository the test suites run in CI, not on an agent's laptop. Before each push, run `make agent-check`, which is every step of `make check` except the tests, after `corepack enable && yarn install --immutable` in `editors/vscode`. While writing or debugging, run only the tests you are iterating on: one `make test-<package>`, one test file or one test. Then push, open the pull request as a draft, and let `check.yml` (`make check`) and `test-all.yml` (`make test-all`) run on it: they run on every pull request into `dev` or `main`, drafts included, and the draft's green CI is the validation for the merge. A release pull request into `main` adds `ci.yaml` (MSRV, the e2e wheel, `toml-test`) and the `releases.yaml` packaging rehearsal, and its green CI is the gate before the release merges. [`ci-and-branch-protection.md`](ci-and-branch-protection.md) describes each workflow.
 
 ## Step-by-Step Guide
 
