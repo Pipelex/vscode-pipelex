@@ -11,8 +11,9 @@ SHELL := /bin/bash
 export DO_NOT_TRACK := 1
 PLXT_HOME := $(CURDIR)/target/tmp/plxt-make-home
 # Cargo and rustup keep their real homes; only the `plxt` that cargo runs gets the
-# throwaway one.
-PLXT = mkdir -p "$(PLXT_HOME)" && env CARGO_HOME="$${CARGO_HOME:-$$HOME/.cargo}" RUSTUP_HOME="$${RUSTUP_HOME:-$$HOME/.rustup}" HOME="$(PLXT_HOME)" USERPROFILE="$(PLXT_HOME)" cargo run --bin plxt --
+# throwaway one. `--locked`, like every cargo command the gates run, so a stale
+# Cargo.lock fails the gate rather than being rewritten by it.
+PLXT = mkdir -p "$(PLXT_HOME)" && env CARGO_HOME="$${CARGO_HOME:-$$HOME/.cargo}" RUSTUP_HOME="$${RUSTUP_HOME:-$$HOME/.rustup}" HOME="$(PLXT_HOME)" USERPROFILE="$(PLXT_HOME)" cargo run --locked --bin plxt --
 
 # ── Paths ────────────────────────────────────────────────────────────────────
 
@@ -142,7 +143,7 @@ fmt-check: ## Check Rust and TOML/MTHDS formatting
 	$(PLXT) fmt --check --diff
 
 lint: ## Run Clippy on the workspace
-	cargo clippy --workspace --all-targets -- -D warnings
+	cargo clippy --workspace --all-targets --locked -- -D warnings
 	# The PyO3 glue in pipelex-py is `#[cfg(feature = "python")]`-gated, so the
 	# workspace clippy above (feature off) never sees it. Lint it feature-on too,
 	# `--locked` so this is also the lockfile gate for the pyo3/pythonize subgraph.
@@ -197,8 +198,10 @@ test-tools-wasm-js: tools-wasm ## Build @pipelex/tools-wasm and run its vitest s
 	cd $(JS_TOOLS_WASM_DIR) && yarn test
 
 # VS Code extension
-test-ext: lsp-types ## Type-check (tsc) and test (vitest) the VS Code extension
-	cd $(EXT_DIR) && { yarn typecheck; tc=$$?; yarn test; vt=$$?; [ $$tc -eq 0 ] && [ $$vt -eq 0 ]; }
+# The type-check is its own target so `make check`, which reaches it through
+# both `agent-check` and `test`, runs tsc once.
+test-ext: typecheck-ext ## Type-check (tsc) and test (vitest) the VS Code extension
+	cd $(EXT_DIR) && yarn test
 
 # Python library
 test-pipelex-lib: pipelex-lib ## Build the library wheel (dev) and run its Python smoke test
