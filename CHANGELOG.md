@@ -1,5 +1,11 @@
 # Pipelex IDE Extension and `plxt` CLI Changelog
 
+## [Unreleased]
+
+### Added
+
+- **`make agent-check`, the local pre-push gate**: it runs every step of `make check` except the test suites, namely the format checks, Clippy, the extension's `tsc` type-check and the locked compile checks for the CLI, the PyO3 bindings and every WASM crate, so a contributor can check a change in minutes; the suites run in CI on the pull request, and `make check` is now `make agent-check` followed by `make test`.
+
 ## [0.24.1] - 2026-11-30
 
 ### Changed

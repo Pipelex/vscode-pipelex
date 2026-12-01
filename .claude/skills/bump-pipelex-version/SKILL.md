@@ -52,7 +52,7 @@ Add an entry to `CHANGELOG.md` under `## [Unreleased]` (create that section righ
 
 ### 5. Verify
 
-Run `cd editors/vscode && yarn test`. The existing tests use version strings only as mock probe output, not as assertions about the floor, so they normally pass unchanged — if one fails on a version literal, update the mock to a version at or above the new floor. For the full quality gate, run `make check` from the repo root.
+Run `cd editors/vscode && yarn test`. The existing tests use version strings only as mock probe output, not as assertions about the floor, so they normally pass unchanged — if one fails on a version literal, update the mock to a version at or above the new floor. Then run `make agent-check` from the repo root before pushing; in this public repository the full quality gate, `make check`, runs in CI on the draft pull request, not locally.
 
 ### 6. Report
 
