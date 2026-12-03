@@ -30,6 +30,14 @@ const INPUTS_BLOCK_START = /^(\s*inputs\s*=\s*\{)/;
  */
 const TABLE_HEADER_LINE = /^\s*\[/;
 
+/**
+ * The header of a pipe's inputs written as a standard table, `[pipe.<name>.inputs]`.
+ * Every key directly under it is an input slot, exactly as directly inside an
+ * `inputs = { … }` block, so its lines are scanned the same way until the next header.
+ * A deeper header such as `[pipe.<name>.inputs.<slot>]` does not match.
+ */
+const INPUTS_TABLE_HEADER = /^\s*\[pipe\.[a-z][a-z0-9_]*\.inputs\]/;
+
 /** A bare key, anchored — the slot names and schema keys inside an inputs block. */
 const IDENTIFIER = /[A-Za-z0-9_-]+/y;
 
@@ -98,6 +106,9 @@ export class PipelexSemanticTokensProvider implements vscode.DocumentSemanticTok
         // Nesting inside the open `steps` array: 0 = not in one, 1 = directly inside
         // `steps = [ … ]`, 2 = inside a step's inline table, 3+ = inside a value of it.
         let stepsDepth = 0;
+        // Nesting inside a `[pipe.<name>.inputs]` table: 0 = not in one, 1 = at the level
+        // of its slot keys, 2 = inside a slot's inline table, 3+ = inside its hints.
+        let inputsTableDepth = 0;
 
         for (let lineIndex = 0; lineIndex < lineCount; lineIndex++) {
             const line = document.lineAt(lineIndex).text;
@@ -114,8 +125,22 @@ export class PipelexSemanticTokensProvider implements vscode.DocumentSemanticTok
 
             // A steps array left open is abandoned the same way: an element of `steps` is
             // an inline table, so a line opening with `[` is a table header, not a step.
+            // A table header also opens or closes a `[pipe.<name>.inputs]` table. Under
+            // one, a line holds input slots and nothing else, so it is scanned like a line
+            // of an `inputs = { … }` block, from slot depth, and owns the whole line. This
+            // is what colours `voice = "VoiceSample"` or `language = "Text"` there: the
+            // grammar paints neither key's value as a concept, and cannot tell a table's
+            // slots from a pipe's own `voice` or `language`.
             if (TABLE_HEADER_LINE.test(line)) {
                 stepsDepth = 0;
+                inputsTableDepth = INPUTS_TABLE_HEADER.test(line) ? 1 : 0;
+            } else if (inputsTableDepth > 0) {
+                // A stray `}` cannot take the scan out of the table; only a header can.
+                inputsTableDepth = Math.max(
+                    1,
+                    this.scanInputsBlock(line, 0, lineIndex, inputsTableDepth, tokensBuilder)
+                );
+                continue;
             }
 
             // Table headers — add declaration modifier

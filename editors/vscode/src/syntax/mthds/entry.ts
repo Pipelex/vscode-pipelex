@@ -259,7 +259,8 @@ const conceptValueEntry = {
 // form, `notes = { concept = "Text", hints = { ... } }`) falls through to
 // #entryBegin and #value, so the exclusions apply again below the slot level.
 // The standard-table form, `[pipe.x.inputs]`, cannot be scoped by a TextMate
-// grammar and keeps the exclusions.
+// grammar and keeps the exclusions here; the semantic-token provider colours its
+// slots instead (semanticTokenProvider.ts, INPUTS_TABLE_HEADER).
 const inputSlotConceptEntry = {
   name: "meta.entry.concept-value.mthds",
   match:
