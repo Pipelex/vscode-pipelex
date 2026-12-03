@@ -6,6 +6,11 @@
 
 - **`make agent-check`, the local pre-push gate**: it runs every step of `make check` except the test suites, namely the format checks, Clippy, the extension's `tsc` type-check and the locked compile checks for the CLI, the PyO3 bindings and every WASM crate, so a contributor can check a change in minutes; the suites run in CI on the pull request, and `make check` is now `make agent-check` followed by `make test`.
 
+### Changed
+
+- **Bundled MTHDS schema and vendored MTHDS Test Corpus accept the audio pipes**: `plxt`, the editor, `pipelex-tools-py` and `@pipelex/tools-wasm` now accept a `PipeTranscribe`, which turns an `Audio` input into a `Transcript` or a `Text` with its optional `language`, `vocabulary` and `speakers`, and a `PipeSpeechGen`, which speaks its `text` template into an `Audio` with its optional `voice`, `speed` and `output_format`, where they refused both as an unknown pipe type; an unknown `type` now lists them among the valid pipe types. The vendored corpus gains the entries for both pipes and for the `Transcript` native concept, and every one of them lints clean. Nothing is removed or renamed, so a bundle that linted before still lints.
+- **`plxt` and the extension send usage statistics under schema version 3**: their events carry `schema` 3, the version that counts a run's audio, and are otherwise unchanged, since the audio counts belong to the runtime's `run_completed`, which neither sends.
+
 ## [0.24.1] - 2026-11-30
 
 ### Changed
