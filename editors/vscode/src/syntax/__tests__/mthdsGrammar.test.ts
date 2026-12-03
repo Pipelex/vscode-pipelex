@@ -343,6 +343,20 @@ describe('MTHDS TextMate grammar — concept-value entry patterns (inputs etc.)'
     const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
     expect(concept.map((t) => t.text)).toEqual(['Text']);
   });
+
+  it('still applies concept coloring to input slots named voice and language', () => {
+    const line = 'inputs = { language = "Text", voice = "speech.VoiceSample", name = "Text[]" }';
+
+    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
+    expect(concept.map((t) => t.text)).toEqual(['Text', 'VoiceSample', 'Text']);
+  });
+
+  it('keeps the exclusions below the slot level of an expanded input slot', () => {
+    const line = 'inputs = { notes = { concept = "Text", description = "Notes" } }';
+
+    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
+    expect(concept.map((t) => t.text)).toEqual(['Text']);
+  });
 });
 
 describe('MTHDS TextMate grammar — model reference patterns', () => {

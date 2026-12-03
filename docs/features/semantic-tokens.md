@@ -2,6 +2,8 @@
 
 The TextMate grammar (`editors/vscode/src/syntax/mthds/`) colours `.mthds` files from patterns alone. The semantic-token provider adds the colouring that needs a little context — which identifier is a concept name, which is a data variable, which table header declares a pipe — by walking the document line by line and pushing tokens VS Code layers over the grammar's.
 
+The grammar's own concept colouring is a catch-all, `conceptValueEntry` in `entry.ts`: any lowercase key whose quoted value looks like `domain.Concept[]` is painted as a concept, except the keys in `NON_CONCEPT_KEYS`, whose values may be capitalised without naming a concept (`description`, `voice = "Kore"`, `language = "FR"` and the rest). An input slot can be called anything, one of those keys included, so an `inputs = { … }` inline table gets its own pattern, `inputsEntry`, inside which a slot's string value is always painted as a concept: `inputs = { language = "Text" }` still colours `Text`. Below the slot level, in an expanded slot's table, the exclusions apply again. The standard-table form `[pipe.x.inputs]` cannot be scoped by a TextMate grammar and keeps them, which is one more reason the semantic tokens below matter.
+
 The provider lives in `editors/vscode/src/pipelex/semanticTokenProvider.ts` and is registered for the `mthds` language in `pipelexExtension.ts`, gated on the `pipelex.mthds.semanticTokens` setting (default on). It is a **text scanner, not a parser**: it never consults the LSP or taplo. That is a deliberate trade — it colours a document that is mid-edit and not yet valid TOML, where a parse-based approach would have nothing to say.
 
 ## The token types

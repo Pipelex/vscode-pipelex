@@ -251,6 +251,47 @@ const conceptValueEntry = {
   },
 };
 
+// 11b. inputs = { slot = "Concept", ... } (a pipe's input slots, inline form)
+// The string form of an input slot is always a concept reference, whatever the
+// slot is called, so inside an inputs inline table a slot whose name is one of
+// NON_CONCEPT_KEYS — `inputs = { language = "Text" }`, `inputs = { voice = "VoiceSample" }` —
+// is still painted as the concept it names. A nested table (the expanded slot
+// form, `notes = { concept = "Text", hints = { ... } }`) falls through to
+// #entryBegin and #value, so the exclusions apply again below the slot level.
+// The standard-table form, `[pipe.x.inputs]`, cannot be scoped by a TextMate
+// grammar and keeps the exclusions.
+const inputSlotConceptEntry = {
+  name: "meta.entry.concept-value.mthds",
+  match:
+    '\\s*([a-z][a-z0-9_]*)\\s*(=)\\s*(")'
+    + '(?:([a-z][a-z0-9_]*)(\\.))?' // domain + dot (optional)
+    + '([A-Z][A-Za-z0-9]*)'         // ConceptName
+    + MULTIPLICITY
+    + '(")',
+  captures: conceptValueEntry.captures,
+};
+const inputsEntry = {
+  name: "meta.entry.inputs.mthds",
+  begin: '\\s*(inputs)\\s*(=)\\s*(\\{)',
+  end: '(\\})',
+  beginCaptures: {
+    1: { name: "support.type.property-name.mthds" },
+    2: { name: "punctuation.eq.mthds" },
+    3: { name: "punctuation.definition.table.inline.mthds" },
+  },
+  endCaptures: {
+    1: { name: "punctuation.definition.table.inline.mthds" },
+  },
+  contentName: "meta.table.inline.mthds",
+  patterns: [
+    { include: "#comment" },
+    { match: ",", name: "punctuation.separator.table.inline.mthds" },
+    inputSlotConceptEntry,
+    { include: "#entryBegin" },
+    { include: "#value" },
+  ],
+};
+
 // 12. Generic entry (fallback)
 const genericEntry = {
   name: "meta.entry.mthds",
@@ -291,6 +332,7 @@ export const entryBegin = {
     jinja2Line,
     promptBlock,
     promptLine,
+    inputsEntry,
     conceptValueEntry,
     genericEntry,
   ],
