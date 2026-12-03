@@ -246,8 +246,26 @@ export class PipelexSemanticTokensProvider implements vscode.DocumentSemanticTok
             }
 
             const keyStart = i;
-            const key = identifier[0];
+            const firstSegment = identifier[0];
+            let key = firstSegment;
             i = IDENTIFIER.lastIndex;
+
+            // A dotted key, `notes.concept = "Text"`, is valid TOML for the expanded slot
+            // form: its first segment is the key at this depth and each further segment
+            // sits one table deeper, so the key it assigns is the last one, at `keyDepth`.
+            let keyDepth = depth;
+            let afterKey = this.skipSpaces(line, i);
+            while (line[afterKey] === '.') {
+                IDENTIFIER.lastIndex = this.skipSpaces(line, afterKey + 1);
+                const segment = IDENTIFIER.exec(line);
+                if (!segment) {
+                    break;
+                }
+                key = segment[0];
+                keyDepth += 1;
+                i = IDENTIFIER.lastIndex;
+                afterKey = this.skipSpaces(line, i);
+            }
 
             // Only a `<key> =` is a key; a bare word anywhere else is skipped whole, so
             // its letters are never re-read as the start of another key.
@@ -258,17 +276,22 @@ export class PipelexSemanticTokensProvider implements vscode.DocumentSemanticTok
             valueStart = this.skipSpaces(line, valueStart + 1);
             i = valueStart;
 
-            if (line[valueStart] === '{') {
-                // `<slot> = {` — the expanded form. The loop consumes the brace next and
-                // takes the depth to 2; deeper tables (hints) name nothing worth colouring.
+            // The slot is the first segment, read at depth 1, whatever follows it.
+            const pushSlot = () => {
                 if (depth === 1) {
                     tokensBuilder.push(
                         lineIndex,
                         keyStart,
-                        key.length,
+                        firstSegment.length,
                         TOKEN_TYPES.mthdsDataVariable
                     );
                 }
+            };
+
+            if (line[valueStart] === '{') {
+                // `<slot> = {` — the expanded form. The loop consumes the brace next and
+                // takes the depth to 2; deeper tables (hints) name nothing worth colouring.
+                pushSlot();
                 continue;
             }
 
@@ -283,9 +306,11 @@ export class PipelexSemanticTokensProvider implements vscode.DocumentSemanticTok
                 continue;
             }
 
-            if (depth === 1) {
-                tokensBuilder.push(lineIndex, keyStart, key.length, TOKEN_TYPES.mthdsDataVariable);
-            } else if (depth !== 2 || key !== 'concept') {
+            if (keyDepth === 1) {
+                pushSlot();
+            } else if (keyDepth === 2 && key === 'concept') {
+                pushSlot();
+            } else {
                 continue;
             }
 

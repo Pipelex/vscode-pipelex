@@ -952,3 +952,31 @@ describe('Standard-table inputs', () => {
     expect(tokens).toEqual([]);
   });
 });
+
+describe('Dotted keys in a slot', () => {
+  // `notes.concept = "Text"` is valid TOML for the expanded slot form: the slot is the
+  // first segment, and `concept` is the schema keyword one table below it.
+
+  it('colors the slot and the concept of a dotted key under [pipe.x.inputs], not the keyword', async () => {
+    const tokens = await getTokens(['[pipe.x.inputs]', 'notes.concept = "Text"']);
+
+    expect(tokens).toEqual([
+      { line: 1, char: 0, length: 5, tokenType: TOKEN.mthdsDataVariable, tokenModifiers: 0 },
+      { line: 1, char: 17, length: 4, tokenType: TOKEN.mthdsConcept, tokenModifiers: 0 },
+    ]);
+  });
+
+  it('reads a dotted key the same way inside an inputs = { … } block', async () => {
+    const tokens = await getTokens(['inputs = { notes . concept = "Text" }']);
+
+    expect(tokens).toEqual([
+      { line: 0, char: 11, length: 5, tokenType: TOKEN.mthdsDataVariable, tokenModifiers: 0 },
+      { line: 0, char: 30, length: 4, tokenType: TOKEN.mthdsConcept, tokenModifiers: 0 },
+    ]);
+  });
+
+  it('colors nothing for a dotted key that reaches below the concept level', async () => {
+    const tokens = await getTokens(['[pipe.x.inputs]', 'notes.hints.intent = "Prose"']);
+    expect(tokens).toEqual([]);
+  });
+});

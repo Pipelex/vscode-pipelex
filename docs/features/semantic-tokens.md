@@ -48,6 +48,8 @@ The single-line block, the multi-line block, the empty `inputs = {}` and the blo
 
 The standard-table form is scanned the same way. A header matching `INPUTS_TABLE_HEADER` (`^\s*\[pipe\.<name>\.inputs\]`) opens it, and every line after it, up to the next table header, is scanned from depth 1, where its keys are slots, and owns the whole line as an open block does. A stray `}` cannot take the scan below depth 1; only a header ends the table. A deeper header such as `[pipe.x.inputs.notes]` does not match and opens nothing. This is what colours a slot named `voice` or `language` in that form, since the grammar excludes both keys everywhere it cannot see an `inputs = { … }` around them.
 
+A dotted key is read segment by segment, in either form. `notes.concept = "Text"` is TOML for the expanded slot `notes = { concept = "Text" }`, so its first segment is coloured as the slot, the concept as a concept, and the keyword `concept` is left to the grammar; a dotted key reaching below the concept level, such as `notes.hints.intent = "prose"`, colours nothing.
+
 One escape hatch keeps a typo cheap. A table header cannot appear inside an inline table, so a line starting with `[` while a block is open means the block was left unclosed rather than continued: the scanner abandons it and the line is processed normally. Without that, one missing brace would take the semantic colouring of every line below it — for as long as the user is mid-edit.
 
 ### Why a scanner rather than another regex
@@ -66,7 +68,7 @@ The semantic provider and the LSP's reference classifier (`crates/taplo-lsp/src/
 
 They diverge in one place, and knowingly: an `inputs` inline table **spread over several lines** is invalid TOML, so taplo's recovery flattens it and the classifier cannot resolve anything inside it, in either slot form. The scanner has no such limit and colours it correctly. Colour without navigation is the visible consequence; the parser-side repair is tracked as its own item.
 
-The provider colours inputs declared as a standard table (`[pipe.x.inputs]`); the classifier does not resolve them yet, and neither surface recognises inputs written with dotted keys — also its own item.
+The provider colours inputs declared as a standard table (`[pipe.x.inputs]`); the classifier does not resolve them yet, and neither surface recognises inputs written with dotted keys from the pipe's own table, such as `inputs.notes = "Text"` under `[pipe.x]` — also its own item.
 
 ## Tests
 
