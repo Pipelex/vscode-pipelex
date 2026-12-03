@@ -332,6 +332,54 @@ prompt = "Extract the date."
 }
 
 #[test]
+fn test_hover_native_concepts_of_the_audio_pipes() {
+    let src = r#"
+domain = "test"
+
+[pipe.transcribe_call]
+type = "PipeTranscribe"
+description = "Transcribe a call"
+inputs = { call = "Audio" }
+output = "Transcript"
+"#;
+    let offset = offset_inside_string(src, r#"call = "Audio""#);
+    let (_dom, query) = parse_and_query(src, offset);
+    let classified = classify_reference(&query).expect("should classify");
+    assert_eq!(classified.ref_name, "Audio");
+    let native = find_native_concept(&classified.ref_name).expect("Audio is native");
+    let content = build_native_concept_hover(native);
+    assert!(content.contains("**Audio** *(native)*"), "got: {content}");
+    assert!(
+        content.contains("`duration_seconds`: float?"),
+        "got: {content}"
+    );
+    assert!(content.contains("`source_text`: str?"), "got: {content}");
+
+    let offset = offset_inside_string(src, r#"output = "Transcript""#);
+    let (_dom, query) = parse_and_query(src, offset);
+    let classified = classify_reference(&query).expect("should classify");
+    assert_eq!(classified.ref_name, "Transcript");
+    let native = find_native_concept(&classified.ref_name).expect("Transcript is native");
+    let content = build_native_concept_hover(native);
+    assert!(
+        content.contains("**Transcript** *(native)*"),
+        "got: {content}"
+    );
+    assert!(
+        content.contains("`segments`: list[TranscriptSegmentContent]"),
+        "got: {content}"
+    );
+
+    let segment = find_native_concept("TranscriptSegment").expect("TranscriptSegment is native");
+    let content = build_native_concept_hover(segment);
+    assert!(content.contains("`speaker`: str?"), "got: {content}");
+    assert!(
+        content.contains("`start_seconds`: float?"),
+        "got: {content}"
+    );
+}
+
+#[test]
 fn test_native_concept_registry_matches_current_language_surface() {
     for name in [
         "Text",
@@ -341,6 +389,9 @@ fn test_native_concept_registry_matches_current_language_surface() {
         "Time",
         "Image",
         "Document",
+        "Audio",
+        "Transcript",
+        "TranscriptSegment",
         "Html",
         "TextAndImages",
         "Page",

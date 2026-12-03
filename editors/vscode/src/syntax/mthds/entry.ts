@@ -230,7 +230,7 @@ const pipeRefEntry = {
 // Matches any lowercase key whose value looks like a concept type reference.
 // Placed before genericEntry so it wins when the value is PascalCase.
 // Negative lookahead excludes keys that are NOT concept references but can have PascalCase values.
-const NON_CONCEPT_KEYS = 'description|prompt|system_prompt|name|model_to_structure|unit|label|value|activity|output_filename|template_role|pattern|format';
+const NON_CONCEPT_KEYS = 'description|prompt|system_prompt|name|model_to_structure|unit|label|value|activity|output_filename|template_role|voice|language|pattern|format';
 const conceptValueEntry = {
   name: "meta.entry.concept-value.mthds",
   match:

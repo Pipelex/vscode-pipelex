@@ -22,7 +22,7 @@ The classifier (`classify_reference`) recognises a string value as a reference i
 | `refines = "…"` | concept |
 | the concept of an input slot, in either slot form (below) | concept |
 
-A concept reference may carry a domain prefix and a multiplicity suffix — `legal.Contract[]`, `Page[5]` — and `strip_concept_qualifiers` reduces it to the bare name before the lookup. A concept that resolves to no `[concept.<Name>]` in the file falls back to the native-concept registry in the same module, so `Text`, `Document`, `Page` and the rest still hover.
+A concept reference may carry a domain prefix and a multiplicity suffix — `legal.Contract[]`, `Page[5]` — and `strip_concept_qualifiers` reduces it to the bare name before the lookup. A concept that resolves to no `[concept.<Name>]` in the file falls back to the native-concept registry in the same module, so `Text`, `Document`, `Page`, the audio natives `Audio`, `Transcript` and `TranscriptSegment`, and the rest still hover.
 
 ### The two input slot forms
 
