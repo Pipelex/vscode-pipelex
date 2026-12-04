@@ -71,3 +71,16 @@ describe('static graph over the MTHDS 9.2.0 corpus entries', () => {
         });
     });
 });
+
+describe('static graph over the MTHDS 10.0.0 audio entries', () => {
+    it.each([
+        ['operator_transcribe_harbour_call', 'transcribe_call'],
+        ['operator_speech_gen_ferry_notice', 'announce_departure'],
+        ['native_transcript_segment_key_quote', 'pick_key_quote'],
+    ])('%s draws %s with no warning for the graph widget', (entry, pipeCode) => {
+        const built = buildEntry(entry);
+
+        expect(built.diagnostics).toEqual([]);
+        expect(pipeCodes(built)).toContain(pipeCode);
+    });
+});

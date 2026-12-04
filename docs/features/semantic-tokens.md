@@ -2,6 +2,8 @@
 
 The TextMate grammar (`editors/vscode/src/syntax/mthds/`) colours `.mthds` files from patterns alone. The semantic-token provider adds the colouring that needs a little context — which identifier is a concept name, which is a data variable, which table header declares a pipe — by walking the document line by line and pushing tokens VS Code layers over the grammar's.
 
+The grammar's own concept colouring is a catch-all, `conceptValueEntry` in `entry.ts`: any lowercase key whose quoted value looks like `domain.Concept[]` is painted as a concept, except the keys in `NON_CONCEPT_KEYS`, whose values may be capitalised without naming a concept (`description`, `voice = "Kore"`, `language = "FR"` and the rest). An input slot can be called anything, one of those keys included, so an `inputs = { … }` inline table gets its own pattern, `inputsEntry`, inside which a slot's string value is always painted as a concept: `inputs = { language = "Text" }` still colours `Text`. Below the slot level, in an expanded slot's table, the exclusions apply again. The standard-table form `[pipe.x.inputs]` cannot be scoped by a TextMate grammar and keeps them, so there the semantic-token provider does the colouring: under a `[pipe.<name>.inputs]` header it scans each line as it scans an `inputs = { … }` block, until the next table header, so `language = "Text"` and `voice = "VoiceSample"` are coloured in that form too.
+
 The provider lives in `editors/vscode/src/pipelex/semanticTokenProvider.ts` and is registered for the `mthds` language in `pipelexExtension.ts`, gated on the `pipelex.mthds.semanticTokens` setting (default on). It is a **text scanner, not a parser**: it never consults the LSP or taplo. That is a deliberate trade — it colours a document that is mid-edit and not yet valid TOML, where a parse-based approach would have nothing to say.
 
 ## The token types
@@ -44,6 +46,10 @@ Two details keep the depth honest. Braces are counted **outside strings only**, 
 
 The single-line block, the multi-line block, the empty `inputs = {}` and the block with a trailing comment are not special cases: they all fall out of that one rule.
 
+The standard-table form is scanned the same way. A header matching `INPUTS_TABLE_HEADER` (`^\s*\[pipe\.<name>\.inputs\]`) opens it, and every line after it, up to the next table header, is scanned from depth 1, where its keys are slots, and owns the whole line as an open block does. A stray `}` cannot take the scan below depth 1; only a header ends the table. A deeper header such as `[pipe.x.inputs.notes]` does not match and opens nothing. This is what colours a slot named `voice` or `language` in that form, since the grammar excludes both keys everywhere it cannot see an `inputs = { … }` around them.
+
+A dotted key is read segment by segment, in either form. `notes.concept = "Text"` is TOML for the expanded slot `notes = { concept = "Text" }`, so its first segment is coloured as the slot, the concept as a concept, and the keyword `concept` is left to the grammar; a dotted key reaching below the concept level, such as `notes.hints.intent = "prose"`, colours nothing.
+
 One escape hatch keeps a typo cheap. A table header cannot appear inside an inline table, so a line starting with `[` while a block is open means the block was left unclosed rather than continued: the scanner abandons it and the line is processed normally. Without that, one missing brace would take the semantic colouring of every line below it — for as long as the user is mid-edit.
 
 ### Why a scanner rather than another regex
@@ -62,7 +68,7 @@ The semantic provider and the LSP's reference classifier (`crates/taplo-lsp/src/
 
 They diverge in one place, and knowingly: an `inputs` inline table **spread over several lines** is invalid TOML, so taplo's recovery flattens it and the classifier cannot resolve anything inside it, in either slot form. The scanner has no such limit and colours it correctly. Colour without navigation is the visible consequence; the parser-side repair is tracked as its own item.
 
-Neither surface yet recognises inputs declared as a standard table (`[pipe.x.inputs]`) or with dotted keys — also its own item.
+The provider colours inputs declared as a standard table (`[pipe.x.inputs]`); the classifier does not resolve them yet, and neither surface recognises inputs written with dotted keys from the pipe's own table, such as `inputs.notes = "Text"` under `[pipe.x]` — also its own item.
 
 ## Tests
 

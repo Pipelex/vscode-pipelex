@@ -905,3 +905,78 @@ describe('Recovery from an unclosed inputs block', () => {
     ]);
   });
 });
+
+describe('Standard-table inputs', () => {
+  // `[pipe.x.inputs]` declares the same slots as `inputs = { … }`. The grammar never
+  // paints a `voice` or `language` value as a concept, so under this header the
+  // semantic tokens are what colour a slot that happens to carry one of those names.
+
+  it('colors every slot under [pipe.x.inputs], voice and language included', async () => {
+    const tokens = await getTokens([
+      '[pipe.speak.inputs]',
+      'voice = "VoiceSample"',
+      'language = "Text"',
+      'notes = { concept = "Text" }',
+    ]);
+
+    expect(tokens).toEqual([
+      { line: 1, char: 0, length: 5, tokenType: TOKEN.mthdsDataVariable, tokenModifiers: 0 },
+      { line: 1, char: 9, length: 11, tokenType: TOKEN.mthdsConcept, tokenModifiers: 0 },
+      { line: 2, char: 0, length: 8, tokenType: TOKEN.mthdsDataVariable, tokenModifiers: 0 },
+      { line: 2, char: 12, length: 4, tokenType: TOKEN.mthdsConcept, tokenModifiers: 0 },
+      { line: 3, char: 0, length: 5, tokenType: TOKEN.mthdsDataVariable, tokenModifiers: 0 },
+      { line: 3, char: 21, length: 4, tokenType: TOKEN.mthdsConcept, tokenModifiers: 0 },
+    ]);
+  });
+
+  it('stops at the next table header, so a pipe\'s own voice stays a plain string', async () => {
+    const tokens = await getTokens([
+      '[pipe.speak.inputs]',
+      'text = "Text"',
+      '[pipe.other]',
+      'voice = "Kore"',
+      'output = "Audio"',
+    ]);
+
+    expect(tokens).toEqual([
+      { line: 1, char: 0, length: 4, tokenType: TOKEN.mthdsDataVariable, tokenModifiers: 0 },
+      { line: 1, char: 8, length: 4, tokenType: TOKEN.mthdsConcept, tokenModifiers: 0 },
+      { line: 2, char: 1, length: 4, tokenType: TOKEN.mthdsPipeSection, tokenModifiers: DECLARATION_FLAG },
+      { line: 2, char: 6, length: 5, tokenType: TOKEN.mthdsPipeName, tokenModifiers: DECLARATION_FLAG },
+      { line: 4, char: 10, length: 5, tokenType: TOKEN.mthdsConcept, tokenModifiers: 0 },
+    ]);
+  });
+
+  it('does not treat a slot\'s own sub-table as the inputs table', async () => {
+    const tokens = await getTokens(['[pipe.speak.inputs.notes]', 'voice = "Kore"']);
+    expect(tokens).toEqual([]);
+  });
+});
+
+describe('Dotted keys in a slot', () => {
+  // `notes.concept = "Text"` is valid TOML for the expanded slot form: the slot is the
+  // first segment, and `concept` is the schema keyword one table below it.
+
+  it('colors the slot and the concept of a dotted key under [pipe.x.inputs], not the keyword', async () => {
+    const tokens = await getTokens(['[pipe.x.inputs]', 'notes.concept = "Text"']);
+
+    expect(tokens).toEqual([
+      { line: 1, char: 0, length: 5, tokenType: TOKEN.mthdsDataVariable, tokenModifiers: 0 },
+      { line: 1, char: 17, length: 4, tokenType: TOKEN.mthdsConcept, tokenModifiers: 0 },
+    ]);
+  });
+
+  it('reads a dotted key the same way inside an inputs = { … } block', async () => {
+    const tokens = await getTokens(['inputs = { notes . concept = "Text" }']);
+
+    expect(tokens).toEqual([
+      { line: 0, char: 11, length: 5, tokenType: TOKEN.mthdsDataVariable, tokenModifiers: 0 },
+      { line: 0, char: 30, length: 4, tokenType: TOKEN.mthdsConcept, tokenModifiers: 0 },
+    ]);
+  });
+
+  it('colors nothing for a dotted key that reaches below the concept level', async () => {
+    const tokens = await getTokens(['[pipe.x.inputs]', 'notes.hints.intent = "Prose"']);
+    expect(tokens).toEqual([]);
+  });
+});

@@ -308,6 +308,55 @@ describe('MTHDS TextMate grammar — concept-value entry patterns (inputs etc.)'
     const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
     expect(concept.length).toBe(0);
   });
+
+  it('does NOT apply concept coloring to a PipeSpeechGen voice = "Kore"', () => {
+    const line = 'voice = "Kore"';
+
+    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
+    expect(concept.length).toBe(0);
+  });
+
+  it('does NOT apply concept coloring to a voice in an inline model setting', () => {
+    const line = 'model = { model = "gemini-tts", voice = "Kore" }';
+
+    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
+    expect(concept.length).toBe(0);
+  });
+
+  it('does NOT apply concept coloring to a PipeTranscribe language = "FR"', () => {
+    const line = 'language = "FR"';
+
+    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
+    expect(concept.length).toBe(0);
+  });
+
+  it('does NOT apply concept coloring to PipeTranscribe vocabulary entries', () => {
+    const line = 'vocabulary = ["Kore", "Pipelex", "Saint-Malo"]';
+
+    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
+    expect(concept.length).toBe(0);
+  });
+
+  it('still applies concept coloring to an audio pipe input named text', () => {
+    const line = 'inputs = { text = "Text" }';
+
+    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
+    expect(concept.map((t) => t.text)).toEqual(['Text']);
+  });
+
+  it('still applies concept coloring to input slots named voice and language', () => {
+    const line = 'inputs = { language = "Text", voice = "speech.VoiceSample", name = "Text[]" }';
+
+    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
+    expect(concept.map((t) => t.text)).toEqual(['Text', 'VoiceSample', 'Text']);
+  });
+
+  it('keeps the exclusions below the slot level of an expanded input slot', () => {
+    const line = 'inputs = { notes = { concept = "Text", description = "Notes" } }';
+
+    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
+    expect(concept.map((t) => t.text)).toEqual(['Text']);
+  });
 });
 
 describe('MTHDS TextMate grammar — model reference patterns', () => {
