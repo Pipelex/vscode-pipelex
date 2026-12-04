@@ -117,6 +117,11 @@ body.vscode-high-contrast-light {
     --destructive: var(--color-error);
     --destructive-foreground: var(--text-on-accent);
 
+    /* `--success` is the dot beside the kernel's "Valid JSON", which would
+       otherwise fall back to `--foreground`: the palette's success hue keeps it
+       reading apart from the error colour of "Not valid JSON yet". */
+    --success: var(--color-success);
+
     /* shadcn's `--secondary` is a subdued chip fill, such as a secondary badge:
        the palette's pill surface, with the strong text `--accent` uses. */
     --secondary: var(--surface-pill);

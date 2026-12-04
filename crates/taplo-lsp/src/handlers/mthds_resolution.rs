@@ -84,6 +84,39 @@ static NATIVE_CONCEPTS: &[NativeConcept] = &[
         fields: &[("url", "str"), ("filename", "str?"), ("mime_type", "str?")],
     },
     NativeConcept {
+        name: "Audio",
+        description: "An audio recording with URL and optional metadata. `source_text` is set only on generated speech, and marks the voice as generated.",
+        fields: &[
+            ("url", "str"),
+            ("public_url", "str?"),
+            ("mime_type", "str?"),
+            ("filename", "str?"),
+            ("title", "str?"),
+            ("duration_seconds", "float?"),
+            ("source_text", "str?"),
+        ],
+    },
+    NativeConcept {
+        name: "Transcript",
+        description: "The text of a recording, in segments whose texts, concatenated in order, give the whole text.",
+        fields: &[
+            ("text", "str"),
+            ("segments", "list[TranscriptSegmentContent]"),
+            ("language", "str?"),
+            ("duration_seconds", "float?"),
+        ],
+    },
+    NativeConcept {
+        name: "TranscriptSegment",
+        description: "A stretch of a transcript, with its speaker label and times when the producer reports them.",
+        fields: &[
+            ("text", "str"),
+            ("speaker", "str?"),
+            ("start_seconds", "float?"),
+            ("end_seconds", "float?"),
+        ],
+    },
+    NativeConcept {
         name: "Html",
         description: "HTML content with an inner HTML string and CSS class.",
         fields: &[("inner_html", "str"), ("css_class", "str")],

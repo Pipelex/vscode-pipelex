@@ -42,9 +42,12 @@ Publishes two PyPI packages from separate `pyproject.toml` files:
 - `make test` - Run all fast tests (every Rust crate that has tests + VS Code extension vitest) and type-check the extension (`yarn typecheck`). It aggregates the per-package `test-*` targets below.
 - `make test-<package>` - Run one package's tests in isolation. One target per package that has a test suite: `test-taplo`, `test-taplo-common`, `test-taplo-lsp`, `test-lsp-async-stub`, `test-pipelex-common`, `test-pipelex-cli`, `test-pipelex-py` (Rust side), `test-ext` (extension tsc + vitest), and `test-pipelex-lib` (builds the Python wheel via maturin, then runs the `pipelex_tools` smoke test).
 - `make test-all` - `make test` **plus** `test-pipelex-lib`. The Python smoke test is kept out of plain `make test` because it needs `uv` + a `maturin` release build; `test-all` is the run-absolutely-everything target. (`make pipelex-lib-smoke` remains as an alias for `test-pipelex-lib`.)
-- `make check` - **Full quality gate**: fmt check, plxt fmt check, clippy (`-D warnings`), all crate tests (via `make test`), vitest, extension `tsc` type-check, and WASM check. Always run after code changes.
+- `make check` - **Full quality gate**, as CI runs it: `make agent-check` followed by every crate and extension test suite (via `make test`). It is CI's gate (`check.yml`); in this public repository an agent does not run it locally (see below).
+- `make agent-check` - **Local pre-push gate**: everything `make check` runs except the test suites — `check-no-local-deps`, fmt check (Rust + `plxt fmt --check`), Clippy (`-D warnings`, workspace plus the feature-on `pipelex-py` and `pipelex-common`), the extension `tsc` type-check (`make typecheck-ext`), and the `--locked` compile checks for the CLI, the PyO3 bindings and every WASM crate (`make check-compile`). Needs `corepack enable && yarn install --immutable` in `editors/vscode` first, like `make check`.
 - `make clean` - Remove all build artifacts (cargo, JS dist, VSIX)
 - `make sync-grammar` - Copy MTHDS TextMate grammar to the website repo
+
+**Tests run in CI, not on the laptop.** In this public repository an agent never runs the whole suite locally (`make check`, `make test`, `make test-all`): it runs `make agent-check` before every push, plus a focused run of the tests it is iterating on (one `make test-<package>`, one test file, one test), pushes, opens the pull request as a draft, and relies on the CI run GitHub starts on the draft. `check.yml` (`make check`) and `test-all.yml` (`make test-all`) run on every pull request into `dev` or `main`, drafts included, and the draft's green CI is the validation for the landing. A release follows the same rule: the release pull request's CI, which adds `ci.yaml` (MSRV, the e2e wheel, `toml-test`) and the `releases.yaml` packaging rehearsal, is the gate before its merge.
 
 ## Other Build Commands
 - `cargo test -p taplo` - Run core Rust tests
@@ -61,7 +64,7 @@ Publishes two PyPI packages from separate `pyproject.toml` files:
 - **Package manager**: Yarn 4 (via corepack)
 - **Main branch**: `main`
 - **Rust formatter**: rustfmt (config in `rustfmt.toml`)
-- **Clippy**: runs with `-D warnings` in `make check`. Notably, `#[cfg(test)] mod tests` must be the **last item** in any Rust file (`items_after_test_module` lint).
+- **Clippy**: runs with `-D warnings` in `make agent-check` (and so in `make check`). Notably, `#[cfg(test)] mod tests` must be the **last item** in any Rust file (`items_after_test_module` lint).
 - **TOML formatter**: taplo (config in `taplo.toml`)
 - **No ESLint/Prettier** for TypeScript code in editors/vscode
 - **GitHub organization**: Pipelex (repo: `Pipelex/vscode-pipelex`)
@@ -122,7 +125,7 @@ When modifying graph rendering, always consult `../pipelex/pipelex/graph/graphsp
 - **Branching:** feature branches PR into `dev`; `dev` (via `release/*`) feeds `main`. Both `dev` and `main` carry a ruleset (classic branch protection is gone — `branches/{dev,main}/protection` answering `Branch not protected` is expected).
   - **PR base by branch type:** a `release/*` branch targets **`main`** (that merge is what triggers auto-tagging + publishing). Every other branch targets **`dev`**. Don't open a release PR into `dev` — it lands the version bump without publishing.
   - **The base decides the merge method, and the ruleset enforces it:** `dev` accepts **only a squash**, `main` **only a merge commit**. Rebase merging is off. GitHub refuses the wrong method rather than honouring it, so don't pass `--squash` to a release PR.
-- **PR quality gate (required, Makefile-driven so CI = local gate):**
+- **PR quality gate (required, Makefile-driven, so CI runs the same targets a developer can run; locally an agent runs only `make agent-check` and focused tests):**
   - `check.yml` → runs `make check` (fmt + clippy + crate/extension tests + locked compile checks, incl. both WASM crates)
   - `test-all.yml` → runs `make test-all` (every fast suite + the Python library smoke test)
   - Both trigger on PRs into `main`+`dev` and are the **required status checks** named by the `dev` and `main` rulesets — pinned to the GitHub Actions app, non-strict on `dev`, **strict on `main`** (a release PR must be up to date with `main`). Both rulesets require a PR with **0 approvals**, require thread resolution, and block force-push/deletion; `pipelex-staff` bypasses them (that's how the post-release `main`→`dev` push lands). `release/v*` blocks force-push only. The workflows' `branches:` filter must track the ruleset'd branches. **The check names live only in the ruleset** — the workspace policy carries every other field but reads these off GitHub, so renaming a gate job means renaming the required check in the same move. See `docs/dev/ci-and-branch-protection.md`.

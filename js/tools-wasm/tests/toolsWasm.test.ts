@@ -67,6 +67,48 @@ describe("corpus snapshots (committed expected outputs)", () => {
   }
 });
 
+/**
+ * The vendored MTHDS Test Corpus, read here by named entry and never swept into
+ * the snapshot suite above, so an upstream corpus edit costs no regeneration.
+ */
+const mthdsCorpusEntriesDir = path.join(
+  repoRoot,
+  "test-data/mthds-corpus/entries"
+);
+
+function corpusBundle(entry: string): string {
+  return readFileSync(
+    path.join(mthdsCorpusEntriesDir, entry, "bundle.mthds"),
+    "utf-8"
+  );
+}
+
+describe("audio pipes of the MTHDS Test Corpus", () => {
+  it.each([
+    ["PipeTranscribe", "operator_transcribe_harbour_call"],
+    ["PipeSpeechGen", "operator_speech_gen_ferry_notice"],
+  ])("accepts the %s entry %s", (pipeType, entry) => {
+    const content = corpusBundle(entry);
+    // The entry must still hold the pipe it is named for, or the test proves nothing.
+    expect(content).toMatch(new RegExp(`^type\\s*=\\s*"${pipeType}"$`, "m"));
+    expect(tools.lintMthds(content)).toEqual({ diagnostics: [] });
+  });
+
+  it("still holds a PipeTranscribe to its schema", () => {
+    // `speakers` is a boolean: the schema must check the audio pipes' fields,
+    // not merely let their type through.
+    const content = corpusBundle("operator_transcribe_harbour_call").replace(
+      "speakers    = true",
+      'speakers    = "yes"'
+    );
+    const { diagnostics } = tools.lintMthds(content);
+    expect(diagnostics.length).toBeGreaterThan(0);
+    expect(diagnostics.every((diagnostic) => diagnostic.kind === "schema")).toBe(
+      true
+    );
+  });
+});
+
 describe("lint wire shape", () => {
   it("returns no diagnostics on a valid document", () => {
     const content = readFileSync(

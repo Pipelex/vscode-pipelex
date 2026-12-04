@@ -30,6 +30,14 @@ const INPUTS_BLOCK_START = /^(\s*inputs\s*=\s*\{)/;
  */
 const TABLE_HEADER_LINE = /^\s*\[/;
 
+/**
+ * The header of a pipe's inputs written as a standard table, `[pipe.<name>.inputs]`.
+ * Every key directly under it is an input slot, exactly as directly inside an
+ * `inputs = { … }` block, so its lines are scanned the same way until the next header.
+ * A deeper header such as `[pipe.<name>.inputs.<slot>]` does not match.
+ */
+const INPUTS_TABLE_HEADER = /^\s*\[pipe\.[a-z][a-z0-9_]*\.inputs\]/;
+
 /** A bare key, anchored — the slot names and schema keys inside an inputs block. */
 const IDENTIFIER = /[A-Za-z0-9_-]+/y;
 
@@ -98,6 +106,9 @@ export class PipelexSemanticTokensProvider implements vscode.DocumentSemanticTok
         // Nesting inside the open `steps` array: 0 = not in one, 1 = directly inside
         // `steps = [ … ]`, 2 = inside a step's inline table, 3+ = inside a value of it.
         let stepsDepth = 0;
+        // Nesting inside a `[pipe.<name>.inputs]` table: 0 = not in one, 1 = at the level
+        // of its slot keys, 2 = inside a slot's inline table, 3+ = inside its hints.
+        let inputsTableDepth = 0;
 
         for (let lineIndex = 0; lineIndex < lineCount; lineIndex++) {
             const line = document.lineAt(lineIndex).text;
@@ -114,8 +125,22 @@ export class PipelexSemanticTokensProvider implements vscode.DocumentSemanticTok
 
             // A steps array left open is abandoned the same way: an element of `steps` is
             // an inline table, so a line opening with `[` is a table header, not a step.
+            // A table header also opens or closes a `[pipe.<name>.inputs]` table. Under
+            // one, a line holds input slots and nothing else, so it is scanned like a line
+            // of an `inputs = { … }` block, from slot depth, and owns the whole line. This
+            // is what colours `voice = "VoiceSample"` or `language = "Text"` there: the
+            // grammar paints neither key's value as a concept, and cannot tell a table's
+            // slots from a pipe's own `voice` or `language`.
             if (TABLE_HEADER_LINE.test(line)) {
                 stepsDepth = 0;
+                inputsTableDepth = INPUTS_TABLE_HEADER.test(line) ? 1 : 0;
+            } else if (inputsTableDepth > 0) {
+                // A stray `}` cannot take the scan out of the table; only a header can.
+                inputsTableDepth = Math.max(
+                    1,
+                    this.scanInputsBlock(line, 0, lineIndex, inputsTableDepth, tokensBuilder)
+                );
+                continue;
             }
 
             // Table headers — add declaration modifier
@@ -221,8 +246,26 @@ export class PipelexSemanticTokensProvider implements vscode.DocumentSemanticTok
             }
 
             const keyStart = i;
-            const key = identifier[0];
+            const firstSegment = identifier[0];
+            let key = firstSegment;
             i = IDENTIFIER.lastIndex;
+
+            // A dotted key, `notes.concept = "Text"`, is valid TOML for the expanded slot
+            // form: its first segment is the key at this depth and each further segment
+            // sits one table deeper, so the key it assigns is the last one, at `keyDepth`.
+            let keyDepth = depth;
+            let afterKey = this.skipSpaces(line, i);
+            while (line[afterKey] === '.') {
+                IDENTIFIER.lastIndex = this.skipSpaces(line, afterKey + 1);
+                const segment = IDENTIFIER.exec(line);
+                if (!segment) {
+                    break;
+                }
+                key = segment[0];
+                keyDepth += 1;
+                i = IDENTIFIER.lastIndex;
+                afterKey = this.skipSpaces(line, i);
+            }
 
             // Only a `<key> =` is a key; a bare word anywhere else is skipped whole, so
             // its letters are never re-read as the start of another key.
@@ -233,17 +276,22 @@ export class PipelexSemanticTokensProvider implements vscode.DocumentSemanticTok
             valueStart = this.skipSpaces(line, valueStart + 1);
             i = valueStart;
 
-            if (line[valueStart] === '{') {
-                // `<slot> = {` — the expanded form. The loop consumes the brace next and
-                // takes the depth to 2; deeper tables (hints) name nothing worth colouring.
+            // The slot is the first segment, read at depth 1, whatever follows it.
+            const pushSlot = () => {
                 if (depth === 1) {
                     tokensBuilder.push(
                         lineIndex,
                         keyStart,
-                        key.length,
+                        firstSegment.length,
                         TOKEN_TYPES.mthdsDataVariable
                     );
                 }
+            };
+
+            if (line[valueStart] === '{') {
+                // `<slot> = {` — the expanded form. The loop consumes the brace next and
+                // takes the depth to 2; deeper tables (hints) name nothing worth colouring.
+                pushSlot();
                 continue;
             }
 
@@ -258,9 +306,11 @@ export class PipelexSemanticTokensProvider implements vscode.DocumentSemanticTok
                 continue;
             }
 
-            if (depth === 1) {
-                tokensBuilder.push(lineIndex, keyStart, key.length, TOKEN_TYPES.mthdsDataVariable);
-            } else if (depth !== 2 || key !== 'concept') {
+            if (keyDepth === 1) {
+                pushSlot();
+            } else if (keyDepth === 2 && key === 'concept') {
+                pushSlot();
+            } else {
                 continue;
             }
 

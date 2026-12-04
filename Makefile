@@ -11,8 +11,9 @@ SHELL := /bin/bash
 export DO_NOT_TRACK := 1
 PLXT_HOME := $(CURDIR)/target/tmp/plxt-make-home
 # Cargo and rustup keep their real homes; only the `plxt` that cargo runs gets the
-# throwaway one.
-PLXT = mkdir -p "$(PLXT_HOME)" && env CARGO_HOME="$${CARGO_HOME:-$$HOME/.cargo}" RUSTUP_HOME="$${RUSTUP_HOME:-$$HOME/.rustup}" HOME="$(PLXT_HOME)" USERPROFILE="$(PLXT_HOME)" cargo run --bin plxt --
+# throwaway one. `--locked`, like every cargo command the gates run, so a stale
+# Cargo.lock fails the gate rather than being rewritten by it.
+PLXT = mkdir -p "$(PLXT_HOME)" && env CARGO_HOME="$${CARGO_HOME:-$$HOME/.cargo}" RUSTUP_HOME="$${RUSTUP_HOME:-$$HOME/.rustup}" HOME="$(PLXT_HOME)" USERPROFILE="$(PLXT_HOME)" cargo run --locked --bin plxt --
 
 # ── Paths ────────────────────────────────────────────────────────────────────
 
@@ -40,7 +41,7 @@ export UV_PYTHON := $(PYTHON_VERSION)
 # ── Targets ──────────────────────────────────────────────────────────────────
 
 .PHONY: help sync-grammar s update-schema up
-.PHONY: build cli pipelex-tools pipelex-lib pipelex-lib-smoke env lock ext ext-deps lsp-types tools-wasm ext-install ext-uninstall vsix clean check check-no-local-deps fmt-check fmt lint plxt-lint docs setup-hooks
+.PHONY: build cli pipelex-tools pipelex-lib pipelex-lib-smoke env lock ext ext-deps lsp-types tools-wasm ext-install ext-uninstall vsix clean check agent-check check-compile typecheck-ext check-no-local-deps fmt-check fmt lint plxt-lint docs setup-hooks
 .PHONY: test test-all test-taplo test-taplo-common test-taplo-lsp test-lsp-async-stub test-pipelex-common test-pipelex-cli test-pipelex-py test-pipelex-tools-wasm test-tools-wasm-js test-ext test-pipelex-lib
 .PHONY: use-local use-npm ul un
 
@@ -142,7 +143,7 @@ fmt-check: ## Check Rust and TOML/MTHDS formatting
 	$(PLXT) fmt --check --diff
 
 lint: ## Run Clippy on the workspace
-	cargo clippy --workspace --all-targets -- -D warnings
+	cargo clippy --workspace --all-targets --locked -- -D warnings
 	# The PyO3 glue in pipelex-py is `#[cfg(feature = "python")]`-gated, so the
 	# workspace clippy above (feature off) never sees it. Lint it feature-on too,
 	# `--locked` so this is also the lockfile gate for the pyo3/pythonize subgraph.
@@ -197,8 +198,10 @@ test-tools-wasm-js: tools-wasm ## Build @pipelex/tools-wasm and run its vitest s
 	cd $(JS_TOOLS_WASM_DIR) && yarn test
 
 # VS Code extension
-test-ext: lsp-types ## Type-check (tsc) and test (vitest) the VS Code extension
-	cd $(EXT_DIR) && { yarn typecheck; tc=$$?; yarn test; vt=$$?; [ $$tc -eq 0 ] && [ $$vt -eq 0 ]; }
+# The type-check is its own target so `make check`, which reaches it through
+# both `agent-check` and `test`, runs tsc once.
+test-ext: typecheck-ext ## Type-check (tsc) and test (vitest) the VS Code extension
+	cd $(EXT_DIR) && yarn test
 
 # Python library
 test-pipelex-lib: pipelex-lib ## Build the library wheel (dev) and run its Python smoke test
@@ -212,14 +215,24 @@ check-no-local-deps: ## Fail if mthds-ui is neither the npm spec nor a full-SHA 
 setup-hooks: ## Configure git to use .githooks/ for hooks
 	@git config core.hooksPath .githooks
 
-check: check-no-local-deps fmt-check lint test ## Full quality gate (format + lint + test + compilation)
+typecheck-ext: lsp-types ## Type-check the VS Code extension (tsc only, no vitest)
+	cd $(EXT_DIR) && yarn typecheck
+
+check-compile: ## Locked compile checks: the CLI, the PyO3 bindings and every WASM crate
 	cargo check -p pipelex-cli --locked
 	cargo check -p pipelex-py --locked
 	# The feature-on PyO3 path is already compiled (and lock-checked) by the
 	# `cargo clippy -p pipelex-py --features python --locked` step in `lint`.
-	# Check all WASM crates so `make check` is the full WASM compile gate
+	# Check all WASM crates so this is the full WASM compile gate
 	# (taplo-wasm is upstream, pipelex-wasm and pipelex-tools-wasm are ours).
 	cargo check -p taplo-wasm -p pipelex-wasm -p pipelex-tools-wasm --target wasm32-unknown-unknown --locked
+
+# `agent-check` is everything `check` runs except the test suites: the local
+# gate before every push. In this public repository the suites run in CI on the
+# pull request (check.yml and test-all.yml), not on the laptop.
+agent-check: check-no-local-deps fmt-check lint typecheck-ext check-compile ## Local pre-push gate: every non-test step of `check` (format, lint, tsc, compile)
+
+check: agent-check test ## Full quality gate (format + lint + compilation + every test suite), as CI runs it
 
 # ── Misc ─────────────────────────────────────────────────────────────────────
 

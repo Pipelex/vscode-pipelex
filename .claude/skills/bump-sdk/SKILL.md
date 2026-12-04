@@ -135,10 +135,11 @@ Read the install output rather than scrolling past it — an unmet peer warning 
 
 ```bash
 make ext                                   # rollup node + browser bundles, and the webview bundle
-make check                                 # fmt, clippy, every suite incl. yarn typecheck, WASM compile
+make agent-check                           # fmt, clippy, yarn typecheck, WASM compile
+make test-ext                              # yarn typecheck + the extension's vitest suite: the focused run for this bump
 ```
 
-`make check` is the CI gate, so green here is green there. `make test-ext` (`yarn typecheck` + vitest) is the fast loop while fixing a type error.
+`make agent-check` is every non-test step of `make check`, CI's gate. In this public repository the whole suite is not run locally: push, open the pull request as a draft, and let `check.yml` and `test-all.yml` run it there. `make test-ext` is the focused run this bump needs, and the fast loop while fixing a type error.
 
 What each part proves for **this** bump:
 

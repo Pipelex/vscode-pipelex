@@ -6,7 +6,7 @@ description: >
   CLI on PyPI as pipelex-tools, the importable pipelex-tools-py library, and the
   @pipelex/tools-wasm npm package: the release/vX.Y.Z worktree, the version
   files that move and the Cargo.lock that follows, the changelog entry with its
-  per-artifact annotations, the make check and make test-all gates, the
+  per-artifact annotations, the make agent-check gate, the
   regenerated extension changelog, one commit, and a pull request to main. Use
   when the user says "release", "cut a release", "bump version", "prepare a
   release", "make a release", "ship it", "create release branch", "promote dev
@@ -20,7 +20,7 @@ description: >
 
 The procedure is the workspace release play, [`docs/workspace/releasing.md`](../../../../docs/workspace/releasing.md) at the workspace root — `../docs/workspace/releasing.md` from this repo's own root, which resolves the same from the main checkout and from any worktree. Read it first, then run it with what follows. The repo key is `vscode-pipelex`, the base is `dev`, and the pull request targets `main`: a `release/*` branch is the only branch here that does, and a release pull request opened into `dev` by mistake lands the version bump without publishing anything. The release worktree is `_vscode-pipelex--release`, made with `wt add vscode-pipelex release --branch release/vX.Y.Z`, and the `vX.Y.Z` in that branch name is the extension's new version — falling back, when the extension was not bumped, to the CLI's, then the library's, then `@pipelex/tools-wasm`'s.
 
-The repo declares neither `.worktree.toml` nor `.worktreeinclude`, and the Makefile has no `install` target, so `wt` resolves the base from `origin/dev` and provisions nothing. A fresh worktree therefore starts cold, and the gates below name the two setup commands `check.yml` and `test-all.yml` run for the same reason.
+The repo declares neither `.worktree.toml` nor `.worktreeinclude`, and the Makefile has no `install` target, so `wt` resolves the base from `origin/dev` and provisions nothing. A fresh worktree therefore starts cold, and the gates below name the setup command `check.yml` runs for the same reason.
 
 ## What ships
 
@@ -70,19 +70,16 @@ The four published version fields, and nothing else:
 - **`crates/pipelex-py/Cargo.toml`** — `version` under `[package]`. Same arrangement for `pipelex-tools-py`: **never edit `crates/pipelex-py/pyproject.toml`**, which is `dynamic` too.
 - **`js/tools-wasm/package.json`** — the `.version` field, and the only version to touch for that artifact. `crates/pipelex-tools-wasm/Cargo.toml` is `publish = false`, nothing reads its version, and `auto_tag` derives the tag from the `package.json`; bumping the crate creates a second apparent source of truth that ships nowhere.
 
-- **The lock** — `make lock` (`cargo update --workspace`) after any `Cargo.toml` version change, so `Cargo.lock` records the new number. The `js/tools-wasm/package.json` edit needs no lock refresh: no workspace member references that version. A stale lock is caught by the `--locked` compile checks in `make check`, not by a dedicated CI job.
+- **The lock** — `make lock` (`cargo update --workspace`) after any `Cargo.toml` version change, so `Cargo.lock` records the new number. The `js/tools-wasm/package.json` edit needs no lock refresh: no workspace member references that version. A stale lock fails every cargo command the gates run, all of them `--locked`, in `make agent-check` locally and in the release pull request's `make check`, not a dedicated CI job.
 - **The internal crates** — `crates/pipelex-common` and `crates/pipelex-lsp` carry versions of their own and are normally left alone; they publish nowhere. Bumping `pipelex-common` means editing the `version =` in its dependency line in `crates/pipelex-cli/Cargo.toml` and `crates/pipelex-lsp/Cargo.toml` as well, which are the two consumers that pin it (`pipelex-py`, `pipelex-wasm` and `pipelex-tools-wasm` reference it by path only).
 - **Also stamped:** nothing beyond the version files and the changelogs. `.claude/skills/release/references/version-map.md` is the fuller map, including which crates are deliberately inert.
 
 ## Gates
 
-Run in the worktree, in this order. The first two are exactly the required status checks on the pull request, so a red one here is a red pull request there.
+Run in the worktree, in this order. In this public repository the release does not run the test suites on the laptop: `make check` and `make test-all` are what the release pull request's CI runs, and its green CI is the gate before the merge (see [CI on the release pull request](#ci-on-the-release-pull-request)).
 
-1. **`make check`** — `check-no-local-deps`, `fmt-check` (Rust plus TOML/MTHDS through `plxt fmt --check`), Clippy over the workspace and over the feature-on `pipelex-py` and `pipelex-common` with `-D warnings`, the full crate and extension test suites, and the `--locked` compile checks for `pipelex-cli`, `pipelex-py` and all three WASM crates. It rewrites nothing — `fmt-check` only reports — so the cure for a format failure is `make fmt`, and the cure for anything else is the code. Two prerequisites the target does not install itself: run `corepack enable && yarn install --immutable` in `editors/vscode` first, because `test-ext` type-checks and tests there without installing its `node_modules`; and if `check-no-local-deps` fails, `@pipelex/mthds-ui` is on a portal link from `make use-local`, so run `make use-npm` (`make un`) before going further.
-2. **`make test-all`** — everything `make check` tested plus `test-pipelex-lib`, which builds the `pipelex-tools-py` wheel with `maturin develop --release` and runs its Python smoke test. `make env`, which it runs first, creates `.venv` through `uv` on the Python `.python-version` names and installs `maturin` into it, so the target needs no preparation.
-3. **`make docs`, after the changelog entry is final** — see the changelog note below; it rewrites files that join the commit.
-
-When the full gate is genuinely impractical, the per-artifact fast checks are `cargo check -p pipelex-cli --locked`, `cargo check -p pipelex-py --features python --locked`, and `cargo check -p pipelex-wasm -p pipelex-tools-wasm --target wasm32-unknown-unknown --locked` — all of which `make check` already covers, the feature-on PyO3 path through its Clippy step. Whichever path was taken, **state plainly in the summary which commands actually ran and whether a full `make check` was among them.**
+1. **`make agent-check`** — every step of `make check` except the test suites: `check-no-local-deps`, `fmt-check` (Rust plus TOML/MTHDS through `plxt fmt --check`), Clippy over the workspace and over the feature-on `pipelex-py` and `pipelex-common` with `-D warnings`, the extension's `tsc` type-check, and the `--locked` compile checks for `pipelex-cli`, `pipelex-py` and all three WASM crates. Every cargo command it runs is `--locked`, so it rewrites nothing, `Cargo.lock` included — `fmt-check` only reports — so the cure for a format failure is `make fmt`, and the cure for anything else is the code. Two prerequisites the target does not install itself: run `corepack enable && yarn install --immutable` in `editors/vscode` first, because the type-check runs there without installing its `node_modules`; and if `check-no-local-deps` fails, `@pipelex/mthds-ui` is on a portal link from `make use-local`, so run `make use-npm` (`make un`) before going further.
+2. **`make docs`, after the changelog entry is final** — see the changelog note below; it rewrites files that join the commit.
 
 **Regenerating the extension changelog.** `editors/vscode/CHANGELOG.md` is generated: `scripts/compose-docs.sh` composes it from the root `CHANGELOG.md`, the header in `docs/pipelex/`, and the upstream Taplo changelog. Nothing in CI runs it, so it goes stale unless it is regenerated here, once the root entry is written:
 
@@ -99,6 +96,8 @@ The `upstream` branch is not optional. `compose-docs.sh` reads the upstream file
 Staged by name: whichever of `editors/vscode/package.json`, `crates/pipelex-cli/Cargo.toml`, `crates/pipelex-py/Cargo.toml` and `js/tools-wasm/package.json` moved; `Cargo.lock` when a `Cargo.toml` did; `CHANGELOG.md`; `editors/vscode/CHANGELOG.md` from `make docs`; and `README.md`, `CONTRIBUTING.md` or `docs/upstream/*` only in the case where the upstream mirror genuinely moved.
 
 ## CI on the release pull request
+
+The release pull request's green CI, on its last head, is the gate before its merge: it is where the test suites run, the laptop having run only `make agent-check`. Once the play has committed, pushed and opened the pull request, wait for that CI: the required `make check` and `make test-all`, plus the `main`-only `ci.yaml` and `releases.yaml` jobs. A red job is fixed on the release branch and pushed, and that push's own CI is the next run. **State plainly in the summary which commands ran locally and that the suites ran in the pull request's CI.**
 
 - **`main`'s ruleset is strict, and it accepts only a merge commit.** Strict means the release branch has to be **up to date with `main`** before GitHub will merge it, so a release cut while `main` had moved must take `main` in first — `dev`'s ruleset is non-strict and never asks this, which is why it only ever bites here. The merge method is not a choice either: `main` allows `merge` alone, so `--squash` is refused rather than honoured. Neither is worked around with `--admin`. See `docs/dev/ci-and-branch-protection.md`.
 - **`check.yml`** (job `make check`) and **`test-all.yml`** (job `make test-all`) — the two required status checks on both `dev` and `main`, per `docs/dev/ci-and-branch-protection.md`. `check.yml` additionally fails fast on a `"file:` dependency in `editors/vscode/package.json`, and ends with `git diff-index --quiet HEAD --`, so anything a step rewrites must already be committed.
