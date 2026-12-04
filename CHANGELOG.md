@@ -1,6 +1,6 @@
 # Pipelex IDE Extension and `plxt` CLI Changelog
 
-## [Unreleased]
+## [0.24.2] - 2026-12-04
 
 ### Added
 
@@ -8,11 +8,11 @@
 
 ### Changed
 
-- **Bundled MTHDS schema and vendored MTHDS Test Corpus accept the audio pipes**: `plxt`, the editor, `pipelex-tools-py` and `@pipelex/tools-wasm` now accept a `PipeTranscribe`, which turns an `Audio` input into a `Transcript` or a `Text` with its optional `language`, `vocabulary` and `speakers`, and a `PipeSpeechGen`, which speaks its `text` template into an `Audio` with its optional `voice`, `speed` and `output_format`, where they refused both as an unknown pipe type; an unknown `type` now lists them among the valid pipe types. The vendored corpus gains entries for both pipes and for the `TranscriptSegment` native concept, which between them cover the `Audio`, `Transcript` and `TranscriptSegment` native concepts, and every one of them lints clean. Nothing is removed or renamed, so a bundle that linted before still lints.
+- **Bundled MTHDS schema and vendored MTHDS Test Corpus accept the audio pipes**: `plxt`, the editor, `pipelex-tools-py` and `@pipelex/tools-wasm` now accept a `PipeTranscribe`, which turns an `Audio` input into a `Transcript` or a `Text` with its optional `language`, `vocabulary` and `speakers`, and a `PipeSpeechGen`, which speaks its `text` template into an `Audio` with its optional `voice`, `speed` and `output_format`, where they refused both as an unknown pipe type; an unknown `type` now lists them among the valid pipe types. The vendored corpus gains entries for both pipes and for the `TranscriptSegment` native concept, which between them cover the `Audio`, `Transcript` and `TranscriptSegment` native concepts, and every one of them lints clean. Nothing is removed or renamed, so a bundle that linted before still lints. (plxt 0.15.2, pipelex-tools-py 0.8.2, @pipelex/tools-wasm 0.7.2)
 - **The editor paints a `voice` or a `language` as a plain string**: on a `PipeSpeechGen`, or in a speech model setting, `voice = "Kore"` was painted as a concept reference, and so was a capitalised language tag such as `language = "FR"` on a `PipeTranscribe`; both keys now join the ones whose values are never concepts. Inside an `inputs` inline table every slot's value is still painted as the concept it names, whatever the slot is called, so `inputs = { text = "Text" }` and `inputs = { language = "Text" }` keep their concept colour, and the semantic tokens now colour the slots under a `[pipe.x.inputs]` table the same way, `language = "Text"` included, where they coloured none. A dotted key such as `notes.concept = "Text"`, in that table or in an `inputs = { … }` block, now colours the slot `notes`, where it coloured the keyword `concept` as a slot.
-- **Hover shows a native-concept card for `Audio`, `Transcript` and `TranscriptSegment`**: hovering one of them in an `inputs`, `output` or `refines` value describes it and lists its fields, as for `Image` or `Document`, where it showed nothing.
+- **Hover shows a native-concept card for `Audio`, `Transcript` and `TranscriptSegment`**: hovering one of them in an `inputs`, `output` or `refines` value describes it and lists its fields, as for `Image` or `Document`, where it showed nothing. (plxt 0.15.2)
 - **The method graph draws `PipeTranscribe` and `PipeSpeechGen`**: the extension moves `@pipelex/mthds-ui` from `0.60.1` to `0.64.0`, whose static builder knows both pipes and the `Audio`, `Transcript` and `TranscriptSegment` natives, so a bundle holding a transcription or a speech step opens as a graph where it showed only the builder's unknown-pipe-type error. The `mthds` range moves from `^0.33.0` to `^0.39.0`, the release `@pipelex/mthds-ui` itself depends on, so the extension carries one copy of it, and the detail panel's "Valid JSON" dot takes the graph palette's success colour through the form kernel's new `--success` token.
-- **`plxt` and the extension send usage statistics under schema version 3**: their events carry `schema` 3, the version that counts a run's audio, and are otherwise unchanged, since the audio counts belong to the runtime's `run_completed`, which neither sends.
+- **`plxt` and the extension send usage statistics under schema version 3**: their events carry `schema` 3, the version that counts a run's audio, and are otherwise unchanged, since the audio counts belong to the runtime's `run_completed`, which neither sends. (plxt 0.15.2)
 
 ## [0.24.1] - 2026-11-30
 
