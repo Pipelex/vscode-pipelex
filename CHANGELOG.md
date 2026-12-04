@@ -1,5 +1,11 @@
 # Pipelex IDE Extension and `plxt` CLI Changelog
 
+## [Unreleased]
+
+### Security
+
+- **The packaging toolchain's sign-in library past its advisory**: the extension's development lock resolves `@azure/msal-node` 7.2.4 under `@vscode/vsce`, through `@azure/identity` 4.14.1, where it resolved 5.6.0, inside GHSA-xcx6-jx8p-x3h5. Nothing the extension ships changes, and `vsce` still publishes with a token.
+
 ## [0.24.2] - 2026-12-04
 
 ### Added
