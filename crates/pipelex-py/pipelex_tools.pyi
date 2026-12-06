@@ -12,6 +12,7 @@ exported surface you MUST update this stub in the same commit.** Map of what
 mirrors what:
 
   - ``format_mthds`` / ``lint_mthds`` signatures  → ``src/python.rs``
+  - ``OutputTooLargeError``                        → ``src/python.rs``
   - ``Diagnostic`` / ``Range`` / kind values      → ``pipelex-common/src/tools/diagnostic.rs``
   - ``format_mthds`` return fields                 → ``pipelex-common/src/tools/format.rs`` (``FormatOutcome``)
   - ``lint_mthds`` return field                    → ``src/python.rs`` (``LintOutput``)
@@ -24,7 +25,7 @@ breaking change to these dict shapes.
 from typing import Literal, Optional, TypedDict
 
 # ``__all__`` mirrors the module's *runtime* export surface, which is only the
-# two functions (see ``src/python.rs::pipelex_tools``). The ``Diagnostic`` /
+# two functions and ``OutputTooLargeError`` (see ``src/python.rs::pipelex_tools``). The ``Diagnostic`` /
 # ``Range`` / ``FormatResult`` / ``LintResult`` TypedDicts below are
 # **type-checking-only** — defined here so downstream code can annotate against
 # the return shapes (typically under an ``if TYPE_CHECKING:`` import), but they
@@ -34,9 +35,19 @@ from typing import Literal, Optional, TypedDict
 # ``tests/test_smoke.py`` guard asserts this list equals the module's runtime
 # ``__all__``.
 __all__ = [
+    "OutputTooLargeError",
     "format_mthds",
     "lint_mthds",
 ]
+
+class OutputTooLargeError(Exception):
+    """Raised by ``format_mthds`` when the formatted document would pass its
+    ``max_output_bytes`` budget; the formatter stops building the document
+    there. ``args`` is ``(message, max_output_bytes)``.
+
+    Deliberately not a ``ValueError``, which ``format_mthds`` raises only for a
+    malformed ``options`` value.
+    """
 
 class Range(TypedDict):
     """Mirror of ``Range`` in ``pipelex-common/src/tools/diagnostic.rs`` — byte
@@ -82,12 +93,20 @@ def format_mthds(
     content: str,
     *,
     options: Optional[dict[str, object]] = ...,
+    max_output_bytes: Optional[int] = ...,
 ) -> FormatResult:
     """Format MTHDS ``content`` with the canonical MTHDS defaults.
 
     Never raises for malformed ``.mthds`` (returns the input unchanged with
     blocking diagnostics); raises ``ValueError`` only for a malformed ``options``
-    value (e.g. a non-numeric ``column_width``). See ``src/python.rs``.
+    value (e.g. a non-numeric ``column_width``).
+
+    ``max_output_bytes`` bounds the formatted document, in UTF-8 bytes.
+    Alignment pads every row of a group to its widest row, so a document can
+    format to far more bytes than it holds: past the budget the formatter stops
+    building and raises ``OutputTooLargeError``. A document that fits is
+    formatted exactly as without a budget; ``None`` (the default) sets none.
+    See ``src/python.rs``.
     """
     ...
 

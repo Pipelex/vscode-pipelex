@@ -7,14 +7,25 @@
 //! `pythonize`. All the real work lives in [`crate::format`] /
 //! [`crate::lint`] and is unit-tested without a Python interpreter.
 
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{PyException, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict};
 use serde::Serialize;
 
 use crate::diagnostic::Diagnostic;
-use crate::format::format_mthds_impl;
+use crate::format::{format_mthds_impl, FormatMthdsError};
 use crate::lint::lint_mthds_impl;
+
+// ⚠️ PUBLIC PYTHON SURFACE — mirror in `pipelex_tools.pyi` (`OutputTooLargeError`).
+// Deliberately not a `ValueError` subclass, so a caller catching `ValueError` for
+// a malformed option never mistakes a document too large to format for one.
+pyo3::create_exception!(
+    pipelex_tools,
+    OutputTooLargeError,
+    PyException,
+    "The formatted document would pass the `max_output_bytes` budget given to \
+     `format_mthds`, which stopped building it. `args` is `(message, max_output_bytes)`."
+);
 
 // ⚠️ PUBLIC PYTHON SURFACE — serialized into the `lint_mthds` dict; mirror any
 // change in `pipelex_tools.pyi` (`LintResult`).
@@ -63,23 +74,31 @@ fn to_py<'py, T: Serialize>(py: Python<'py>, value: &T) -> PyResult<Bound<'py, P
 // ⚠️ PUBLIC PYTHON SURFACE — keep this signature and its return shape in sync
 // with the hand-maintained stub `pipelex_tools.pyi` (`format_mthds`); the stub is
 // not compiler-checked against this function.
-/// `format_mthds(content, *, options=None) -> dict`
+/// `format_mthds(content, *, options=None, max_output_bytes=None) -> dict`
 ///
 /// Returns `{ "formatted", "changed", "diagnostics" }`. On a syntax error the
 /// input is returned unchanged with the blocking diagnostics — it never raises
 /// for malformed MTHDS (settled decision #2). It *does* raise `ValueError` for a
-/// malformed `options` value (e.g. a non-numeric `column_width`).
+/// malformed `options` value (e.g. a non-numeric `column_width`), and
+/// `OutputTooLargeError` when the formatted document would pass
+/// `max_output_bytes` (no budget when `None`).
 #[pyfunction]
-#[pyo3(signature = (content, *, options=None))]
+#[pyo3(signature = (content, *, options=None, max_output_bytes=None))]
 fn format_mthds<'py>(
     py: Python<'py>,
     content: String,
     options: Option<&Bound<'py, PyDict>>,
+    max_output_bytes: Option<usize>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let options = options_from_dict(options)?;
     let outcome = py
-        .detach(|| format_mthds_impl(&content, &options))
-        .map_err(|err| PyValueError::new_err(format!("{err:#}")))?;
+        .detach(|| format_mthds_impl(&content, &options, max_output_bytes))
+        .map_err(|err| match err {
+            FormatMthdsError::OutputTooLarge { max_bytes } => {
+                OutputTooLargeError::new_err((err.to_string(), max_bytes))
+            }
+            FormatMthdsError::InvalidOptions(_) => PyValueError::new_err(err.to_string()),
+        })?;
     to_py(py, &outcome)
 }
 
@@ -112,11 +131,19 @@ fn lint_mthds<'py>(
 fn pipelex_tools(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(format_mthds, m)?)?;
     m.add_function(wrap_pyfunction!(lint_mthds, m)?)?;
+    m.add(
+        "OutputTooLargeError",
+        m.py().get_type::<OutputTooLargeError>(),
+    )?;
     // ⚠️ PUBLIC PYTHON SURFACE — the genuine *runtime* export surface. Only the
-    // two functions exist at runtime; the `Diagnostic`/`Range`/`FormatResult`/
+    // two functions and the `OutputTooLargeError` exception exist at runtime;
+    // the `Diagnostic`/`Range`/`FormatResult`/
     // `LintResult` TypedDicts live only in `pipelex_tools.pyi` for type-checkers
     // and are NOT importable here. Keep this list in sync with the stub's
     // `__all__`; a `tests/test_smoke.py` guard asserts they match.
-    m.add("__all__", vec!["format_mthds", "lint_mthds"])?;
+    m.add(
+        "__all__",
+        vec!["OutputTooLargeError", "format_mthds", "lint_mthds"],
+    )?;
     Ok(())
 }

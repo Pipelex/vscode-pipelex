@@ -51,7 +51,10 @@ class SmokeTest(unittest.TestCase):
         # what catches the stub/runtime `__all__` drift where the `.pyi` listed
         # type-check-only TypedDicts (Diagnostic/Range/FormatResult/LintResult)
         # that raise ImportError at runtime.
-        self.assertEqual(pipelex_tools.__all__, ["format_mthds", "lint_mthds"])
+        self.assertEqual(
+            pipelex_tools.__all__,
+            ["OutputTooLargeError", "format_mthds", "lint_mthds"],
+        )
         for name in pipelex_tools.__all__:
             self.assertTrue(
                 callable(getattr(pipelex_tools, name)),
@@ -94,6 +97,23 @@ class SmokeTest(unittest.TestCase):
         # malformed *option value* does (as ValueError).
         with self.assertRaises(ValueError):
             pipelex_tools.format_mthds("a = 1\n", options={"column_width": "wide"})
+
+    def test_format_within_the_output_budget_matches_an_unbounded_format(self) -> None:
+        content = "a = 1\nbb = 2\n"
+        unbounded = pipelex_tools.format_mthds(content)
+        within = pipelex_tools.format_mthds(
+            content, max_output_bytes=len(unbounded["formatted"].encode("utf-8"))
+        )
+        self.assertEqual(within, unbounded)
+
+    def test_format_past_the_output_budget_raises_its_own_error(self) -> None:
+        # Many short keys and one long one: alignment pads every short line.
+        content = "".join(f"k{idx} = 1\n" for idx in range(200)) + "k" * 200 + " = 1\n"
+        with self.assertRaises(pipelex_tools.OutputTooLargeError) as raised:
+            pipelex_tools.format_mthds(content, max_output_bytes=4096)
+        self.assertEqual(raised.exception.args[1], 4096)
+        # Told apart from a malformed option, which raises ValueError.
+        self.assertNotIsInstance(raised.exception, ValueError)
 
     def test_format_int_option_value_round_trips_and_takes_effect(self) -> None:
         # Non-bool option values round-trip through `str()`: an int `column_width`

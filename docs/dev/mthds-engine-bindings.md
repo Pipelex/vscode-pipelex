@@ -15,7 +15,7 @@ This repo ships MTHDS **lint** and **format** through several surfaces — a CLI
 
 The shared implementation is `pipelex_common::tools` (`crates/pipelex-common/src/tools/`), behind the `tools` cargo feature so default `pipelex-common` consumers don't pull in schema/serde machinery:
 
-- `format.rs` — `format_mthds_impl(content, options)`: canonical MTHDS style baked in (the effective `**/*.mthds` settings from this repo's `plxt.toml`), optional per-call overrides, never raises on malformed content (returns the input unchanged plus the blocking syntax diagnostics).
+- `format.rs` — `format_mthds_impl(content, options, max_output_bytes)`: canonical MTHDS style baked in (the effective `**/*.mthds` settings from this repo's `plxt.toml`), optional per-call overrides, never raises on malformed content (returns the input unchanged plus the blocking syntax diagnostics). Its error, `FormatMthdsError`, tells a malformed option (`InvalidOptions`, a `ValueError` in Python) from a document whose formatted form would pass the optional output budget (`OutputTooLarge`, `pipelex_tools.OutputTooLargeError` in Python, an `Error` named `OutputTooLargeError` in `@pipelex/tools-wasm`); with no budget nothing changes.
 - `lint.rs` — a shared async core `lint_mthds_with_env<E: Environment>` (syntax → semantic → schema, short-circuiting at the first failing stage) plus two sync wrappers:
   - `lint_mthds_impl` — native-only: tokio current-thread runtime + `NativeEnvironment`. This is what the Python wheel binds.
   - `lint_mthds_offline` — compiles on every target: `NullEnvironment` + `now_or_never()`. This is what `@pipelex/tools-wasm` binds. A native unit test asserts it produces identical diagnostics to `lint_mthds_impl` across all lint stages.

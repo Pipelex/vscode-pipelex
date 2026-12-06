@@ -17,7 +17,7 @@
 //! `location`/`range` serialized as `null`, never `undefined`.
 
 use pipelex_common::tools::diagnostic::Diagnostic;
-use pipelex_common::tools::format::format_mthds_impl;
+use pipelex_common::tools::format::{format_mthds_impl, FormatMthdsError};
 use pipelex_common::tools::lint::lint_mthds_offline;
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -84,22 +84,39 @@ fn options_from_js(options: JsValue) -> Result<Vec<(String, String)>, JsError> {
     option_pairs(entries).map_err(|err| JsError::new(&err))
 }
 
+/// The `name` of the error [`format_mthds`] throws when the formatted document
+/// would pass `max_output_bytes`. ⚠️ PUBLIC BINDING SURFACE — mirrored by
+/// `js/tools-wasm`'s `OUTPUT_TOO_LARGE_ERROR` and `isOutputTooLargeError`.
+const OUTPUT_TOO_LARGE_ERROR: &str = "OutputTooLargeError";
+
 // ⚠️ PUBLIC BINDING SURFACE — keep the signature and return shape in sync with
 // `js/tools-wasm`'s TS wrapper (`formatMthds` / `FormatResult`).
-/// `format_mthds(content, options?) -> { formatted, changed, diagnostics }`
+/// `format_mthds(content, options?, max_output_bytes?) -> { formatted, changed, diagnostics }`
 ///
 /// Formats with the canonical MTHDS defaults baked in; `options` is an
 /// optional JS object of snake_case formatter overrides (string, number, or
 /// boolean values — the same keys as the CLI's `-o key=value`). On a syntax
 /// error the input is returned unchanged with the blocking diagnostics — it
 /// never throws for malformed MTHDS. It *does* throw for a malformed
-/// `options` value (e.g. a non-numeric `column_width`).
+/// `options` value (e.g. a non-numeric `column_width`), and throws an error
+/// named `OutputTooLargeError` when the formatted document would pass
+/// `max_output_bytes` (no budget when absent).
 #[wasm_bindgen]
-pub fn format_mthds(content: &str, options: JsValue) -> Result<JsValue, JsError> {
+pub fn format_mthds(
+    content: &str,
+    options: JsValue,
+    max_output_bytes: Option<u32>,
+) -> Result<JsValue, JsValue> {
     let options = options_from_js(options)?;
-    let outcome =
-        format_mthds_impl(content, &options).map_err(|err| JsError::new(&format!("{err:#}")))?;
-    to_js(&outcome)
+    let max_output_bytes = max_output_bytes.map(|max| max as usize);
+    let outcome = format_mthds_impl(content, &options, max_output_bytes).map_err(|err| {
+        let error = js_sys::Error::new(&err.to_string());
+        if let FormatMthdsError::OutputTooLarge { .. } = err {
+            error.set_name(OUTPUT_TOO_LARGE_ERROR);
+        }
+        JsValue::from(error)
+    })?;
+    Ok(to_js(&outcome)?)
 }
 
 // ⚠️ PUBLIC BINDING SURFACE — keep the signature and return shape in sync with
@@ -158,7 +175,7 @@ mod tests {
         // JsValue marshalling (exercised by the JS package's vitest suite).
         let pairs = option_pairs(json(serde_json::json!({ "align_entries": false })))
             .expect("options convert");
-        let outcome = format_mthds_impl("a = 1\nbb = 2\n", &pairs).expect("format succeeds");
+        let outcome = format_mthds_impl("a = 1\nbb = 2\n", &pairs, None).expect("format succeeds");
         assert_eq!(outcome.formatted, "a = 1\nbb = 2\n");
     }
 }

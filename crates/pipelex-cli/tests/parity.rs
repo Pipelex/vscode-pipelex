@@ -284,8 +284,8 @@ fn binding_lint_compact(content: &str) -> Vec<CompactDiag> {
 fn format_matches_cli_on_every_fixture() {
     for fixture in mthds_fixtures() {
         let content = std::fs::read_to_string(&fixture).expect("read fixture");
-        let outcome =
-            format_mthds_impl(&content, &[]).expect("binding format should not raise on a fixture");
+        let outcome = format_mthds_impl(&content, &[], None)
+            .expect("binding format should not raise on a fixture");
         // The whole corpus is syntactically clean; guard anyway so a future
         // syntax-error fixture (where the CLI errors and emits no stdout) is
         // skipped rather than spuriously failing.
@@ -340,7 +340,7 @@ fn format_matches_cli_when_canonicalizing_unformatted_input() {
     // A hermetic case independent of the fixtures: an unaligned pair becomes the
     // canonical aligned MTHDS form, identically on both sides.
     let content = "a = 1\nbb = 2\n";
-    let outcome = format_mthds_impl(content, &[]).expect("binding format");
+    let outcome = format_mthds_impl(content, &[], None).expect("binding format");
     assert_eq!(outcome.formatted, plxt_fmt(content));
     assert_eq!(outcome.formatted, "a  = 1\nbb = 2\n");
 }

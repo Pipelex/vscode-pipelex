@@ -24,7 +24,7 @@ The glue is written against PyO3 0.29 and `pythonize` 0.29, with the single `abi
 ```python
 import pipelex_tools
 
-format_mthds(content: str, *, options: dict | None = None) -> dict
+format_mthds(content: str, *, options: dict | None = None, max_output_bytes: int | None = None) -> dict
     # { "formatted": str, "changed": bool, "diagnostics": [Diagnostic] }
 
 lint_mthds(content: str, *, source: str | None = None) -> dict
@@ -36,7 +36,8 @@ lint_mthds(content: str, *, source: str | None = None) -> dict
 Formats `content` with the canonical MTHDS style baked in (the effective `**/*.mthds` settings from this repo's `plxt.toml`, so server output matches what the VS Code extension writes on save). `options` is an optional dict of formatter overrides (the same keys as the CLI's `-o key=value`, e.g. `{"column_width": 100, "align_entries": False}`); it overrides any baked default.
 
 - On a **syntax error** the input is returned unchanged: `formatted == content`, `changed == False`, and `diagnostics` carries the blocking `kind: "syntax"` error(s). It does **not** raise — malformed MTHDS is surfaced as data, never an exception.
-- It **does** raise `ValueError` for a malformed *option value* (e.g. a non-numeric `column_width`). That is the one raising path: bad content never raises, a bad option does.
+- It **does** raise `ValueError` for a malformed *option value* (e.g. a non-numeric `column_width`): bad content never raises, a bad option does.
+- `max_output_bytes` bounds the formatted document, in UTF-8 bytes. Alignment pads every row of a group to its widest row, so a document can format to far more bytes than it holds (many short keys beside one long key, or many short lines with trailing comments beside one long value). Past the budget the formatter stops building the document and raises `pipelex_tools.OutputTooLargeError`, whose `args` are `(message, max_output_bytes)`. It is deliberately not a `ValueError`, so a caller tells it apart from a malformed option. A document that fits is formatted exactly as without a budget, and `None`, the default, sets none. The budget lives in the formatter itself (`taplo::formatter::format_with_path_scopes_within`), which checks every string it builds against it, so the memory a refused format spends stays near the budget rather than near the document it would have built. A syntax error still answers with the input, whatever the budget.
 
 ```python
 >>> pipelex_tools.format_mthds("a=1")
@@ -104,13 +105,13 @@ The line/column coordinates match the `plxt` CLI exactly. The `pipelex-api` repo
 
 The stub is hand-written at `crates/pipelex-py/pipelex_tools.pyi` (alongside a `py.typed` marker). When maturin finds it, it builds the wheel as a PEP 561 **package** — `pipelex_tools/{__init__.py, __init__.pyi, py.typed, *.abi3.so}` — placing the marker inside the package where PEP 561 wants it. The import surface is unchanged: `import pipelex_tools` / `pipelex_tools.format_mthds(...)` work exactly as before, because maturin's generated `__init__.py` re-exports from the compiled submodule. (Verified: a built wheel resolves `format_mthds(...)` to `FormatResult` under mypy, and the smoke suite passes against the installed package.)
 
-**Runtime exports vs. type-check-only symbols.** Only `format_mthds` and `lint_mthds` are *runtime* exports of the compiled module. `Diagnostic`, `Range`, `FormatResult`, and `LintResult` are `TypedDict`s that exist **only in the stub** — they describe the dict shapes the two functions return, for static typing and editor autocomplete. They are *not* importable at runtime: `from pipelex_tools import FormatResult` type-checks but raises `ImportError`, so downstream code that annotates against them must import under `if TYPE_CHECKING:`. To keep the advertised surface honest, `src/python.rs`'s `#[pymodule]` defines a real runtime `__all__ = ["format_mthds", "lint_mthds"]` (maturin's generated `__init__.py` propagates it up to the package via its `if hasattr(...__all__)` branch — without it the package would have *no* `__all__` at all), and the stub's `__all__` is narrowed to match (the TypedDicts stay defined in the stub for `TYPE_CHECKING` use but are omitted from `__all__`). `tests/test_smoke.py` guards both directions: the runtime `__all__` equals the two functions and every name resolves, and the four TypedDicts are absent at runtime.
+**Runtime exports vs. type-check-only symbols.** Only `format_mthds`, `lint_mthds` and the `OutputTooLargeError` exception are *runtime* exports of the compiled module. `Diagnostic`, `Range`, `FormatResult`, and `LintResult` are `TypedDict`s that exist **only in the stub** — they describe the dict shapes the two functions return, for static typing and editor autocomplete. They are *not* importable at runtime: `from pipelex_tools import FormatResult` type-checks but raises `ImportError`, so downstream code that annotates against them must import under `if TYPE_CHECKING:`. To keep the advertised surface honest, `src/python.rs`'s `#[pymodule]` defines a real runtime `__all__ = ["OutputTooLargeError", "format_mthds", "lint_mthds"]` (maturin's generated `__init__.py` propagates it up to the package via its `if hasattr(...__all__)` branch — without it the package would have *no* `__all__` at all), and the stub's `__all__` is narrowed to match (the TypedDicts stay defined in the stub for `TYPE_CHECKING` use but are omitted from `__all__`). `tests/test_smoke.py` guards both directions: the runtime `__all__` equals those three names and every name resolves, and the four TypedDicts are absent at runtime.
 
 **The stub is a hand-maintained mirror — nothing enforces it against the Rust at compile time.** If you change the exported surface, update the stub in the same commit. The Rust definitions that feed it carry `⚠️ PUBLIC PYTHON SURFACE` / `⚠️ PUBLIC BINDING SURFACE` markers (grep for them) pointing back to the stub:
 
 | Stub symbol | Rust source |
 | --- | --- |
-| `format_mthds` / `lint_mthds` signatures | `crates/pipelex-py/src/python.rs` |
+| `format_mthds` / `lint_mthds` signatures, `OutputTooLargeError` | `crates/pipelex-py/src/python.rs` |
 | `Diagnostic`, `Range`, `kind` values | `crates/pipelex-common/src/tools/diagnostic.rs` |
 | `FormatResult` (the `format_mthds` return) | `crates/pipelex-common/src/tools/format.rs` (`FormatOutcome`) |
 | `LintResult` (the `lint_mthds` return) | `crates/pipelex-py/src/python.rs` (`LintOutput`) |
