@@ -60,6 +60,10 @@ Like `format_mthds`, it **never raises on bad content**: even a validator failur
 ['schema']
 ```
 
+#### Nesting limit
+
+A document may nest at most 128 levels (`taplo::parser::MAX_NESTING_DEPTH`). Every array, every inline table and every segment of a key opens one level, dotted keys and table headers included, and a table-array header such as `[[a.b]]` opens one more for its array, so `[pipe.x]` followed by `inputs = { notes = { concept = "Text" } }` sits seven levels deep. Content that goes deeper gets one `kind: "syntax"` diagnostic, `nesting is too deep: a document may nest at most 128 levels of arrays, inline tables and key segments`, placed on the first construct past the limit, and the parser skips that construct without descending into it. Both functions therefore answer with that diagnostic, `format_mthds` with the input unchanged, rather than recursing once per level: the parser, the DOM, the formatter and the schema validation all stay within the limit, which fits in a small thread stack. The limit belongs to the parser, so `plxt`, the language server and `@pipelex/tools-wasm` report the same error.
+
 #### Embedded schema only — fully offline
 
 `lint_mthds` validates against the **embedded official MTHDS schema only** (`pipelex://mthds.schema.json`), and is provably offline: it constructs the validator with `http = None` (no client to fetch with) and calls `validate_root` with the hardcoded builtin URL directly. There is **no** code path that reaches out for another schema — no `--schema` equivalent, no catalogs, no `.taplo.toml`/`plxt.toml` associations, no external `$ref` fetching. This is what lets a server call it in a request path with no network dependency.

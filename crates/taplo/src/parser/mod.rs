@@ -44,6 +44,25 @@ pub fn parse(source: &str) -> Parse {
     Parser::new(source).parse()
 }
 
+/// The deepest a document may nest, in levels.
+///
+/// Every array, every inline table and every segment of a key, dotted keys
+/// and table headers included, opens one level; a table-array header (`[[a]]`)
+/// opens one more for its array. A construct that would go deeper is reported
+/// as a syntax error ([`nesting_too_deep_message`]) and its contents are
+/// skipped without being parsed, so the syntax tree, and the DOM, the
+/// formatter and schema validation built over it, never nest deeper than this.
+///
+/// The parser and every walk over its tree recurse once per level, so the
+/// limit is what keeps them within the stack of any thread they run on.
+pub const MAX_NESTING_DEPTH: usize = 128;
+
+/// The message of the syntax error reported where a document nests deeper
+/// than [`MAX_NESTING_DEPTH`].
+pub fn nesting_too_deep_message() -> String {
+    format!("nesting is too deep: a document may nest at most {MAX_NESTING_DEPTH} levels of arrays, inline tables and key segments")
+}
+
 /// A hand-written parser that uses the Logos lexer
 /// to tokenize the source, then constructs
 /// a Rowan green tree from them.
@@ -72,6 +91,15 @@ pub(crate) struct Parser<'p> {
     lexer: Lexer<'p, SyntaxKind>,
     builder: GreenNodeBuilder<'p>,
     errors: Vec<Error>,
+
+    // The nesting level of what is being parsed, counted as described on
+    // `MAX_NESTING_DEPTH`.
+    depth: usize,
+    // The nesting level of the entries under the last table header.
+    table_depth: usize,
+    // Whether the key being parsed went past `MAX_NESTING_DEPTH`, which is
+    // then reported once for the key and its value together.
+    key_too_deep: bool,
 }
 
 impl Parser<'_> {
@@ -94,10 +122,10 @@ impl Parser<'_> {
 /// It allows using "?", making the code cleaner.
 type ParserResult<T> = Result<T, ()>;
 
-// FIXME(recursion)
-// Deeply nested structures cause stack overflow,
-// this probably has to be rewritten into a state machine
-// that contains minimal function calls.
+// The parser recurses once per level of nesting (`parse_value` into
+// `parse_array` and `parse_inline_table`), so `depth` is checked against
+// `MAX_NESTING_DEPTH` before each level is opened; past it the construct is
+// skipped iteratively (`skip_nested_value`) rather than descended into.
 impl<'p> Parser<'p> {
     pub(crate) fn new(source: &'p str) -> Self {
         Parser {
@@ -108,6 +136,9 @@ impl<'p> Parser<'p> {
             lexer: SyntaxKind::lexer(source),
             builder: Default::default(),
             errors: Default::default(),
+            depth: 0,
+            table_depth: 0,
+            key_too_deep: false,
         }
     }
 
@@ -378,6 +409,7 @@ impl<'p> Parser<'p> {
                     not_newline = true;
                     self.builder.start_node(ENTRY.into());
                     entry_started = true;
+                    self.depth = self.table_depth;
                     let _ = whitelisted!(self, NEWLINE, self.parse_entry());
                 }
             }
@@ -390,19 +422,29 @@ impl<'p> Parser<'p> {
     }
 
     fn parse_table_header(&mut self) -> ParserResult<()> {
+        // A header names its table from the root; its entries sit one level
+        // below each of its key segments.
+        self.depth = 0;
+        self.table_depth = 0;
         self.must_token_or(BRACKET_START, r#"expected "[""#)?;
         let _ = with_node!(self.builder, KEY, self.parse_key());
+        self.table_depth = self.depth;
         self.must_token_or(BRACKET_END, r#"expected "]""#)?;
 
         Ok(())
     }
 
     fn parse_table_array_header(&mut self) -> ParserResult<()> {
+        // As for a table header, plus one level for the array that holds
+        // the tables.
+        self.depth = 1;
+        self.table_depth = 0;
         self.skip_whitespace = false;
         self.must_token_or(BRACKET_START, r#"expected "[[""#)?;
         self.must_token_or(BRACKET_START, r#"expected "[[""#)?;
         self.skip_whitespace = true;
         let _ = with_node!(self.builder, KEY, self.parse_key());
+        self.table_depth = self.depth;
         self.skip_whitespace = false;
         let _ = self.must_token_or(BRACKET_END, r#"expected "]]""#);
 
@@ -425,6 +467,16 @@ impl<'p> Parser<'p> {
     }
 
     fn parse_entry(&mut self) -> ParserResult<()> {
+        // The key's segments deepen only this entry: its siblings in an
+        // inline table start again from the table's own level.
+        let depth = self.depth;
+        let result = self.parse_entry_parts();
+        self.depth = depth;
+        self.key_too_deep = false;
+        result
+    }
+
+    fn parse_entry_parts(&mut self) -> ParserResult<()> {
         with_node!(self.builder, KEY, self.parse_key())?;
         self.must_token_or(EQ, r#"expected "=""#)?;
         with_node!(self.builder, VALUE, self.parse_value())?;
@@ -432,8 +484,51 @@ impl<'p> Parser<'p> {
         Ok(())
     }
 
+    /// Parse one segment of a key, counting it towards the nesting depth.
+    ///
+    /// A segment that would take the key past [`MAX_NESTING_DEPTH`] is
+    /// reported once per key and kept in the tree as an `ERROR` token rather
+    /// than an `IDENT`, so the DOM never builds a table for it.
+    fn parse_key_segment(&mut self) -> ParserResult<()> {
+        let token = self.get_token()?;
+        let segments = match token {
+            // A key such as `1.2` is lexed as one float and split into two
+            // segments by `parse_ident`.
+            FLOAT => self.lexer.slice().split('.').count(),
+            _ => 1,
+        };
+
+        let is_segment = matches!(
+            token,
+            IDENT
+                | IDENT_WITH_GLOB
+                | INTEGER
+                | INTEGER_HEX
+                | INTEGER_BIN
+                | INTEGER_OCT
+                | STRING_LITERAL
+                | STRING
+                | FLOAT
+                | BOOL
+        );
+
+        if is_segment && self.depth + segments > MAX_NESTING_DEPTH {
+            if !self.key_too_deep {
+                let _ = self.report_error(&nesting_too_deep_message());
+                self.key_too_deep = true;
+            }
+            return self.token_as(ERROR);
+        }
+
+        self.parse_ident()?;
+        self.depth += segments;
+        Ok(())
+    }
+
     fn parse_key(&mut self) -> ParserResult<()> {
-        if self.parse_ident().is_err() {
+        self.key_too_deep = false;
+
+        if self.parse_key_segment().is_err() {
             return self.report_error("expected identifier");
         }
 
@@ -461,7 +556,7 @@ impl<'p> Parser<'p> {
                 BRACKET_START if self.key_pattern_syntax => {
                     self.step();
 
-                    match self.parse_ident() {
+                    match self.parse_key_segment() {
                         Ok(_) => {}
                         Err(_) => return self.error("expected identifier"),
                     }
@@ -476,7 +571,7 @@ impl<'p> Parser<'p> {
                 }
                 _ => {
                     if after_period {
-                        match self.parse_ident() {
+                        match self.parse_key_segment() {
                             Ok(_) => {}
                             Err(_) => return self.report_error("expected identifier"),
                         }
@@ -770,11 +865,20 @@ impl<'p> Parser<'p> {
                     }
                 }
             }
+            BRACKET_START | BRACE_START if self.depth >= MAX_NESTING_DEPTH => {
+                self.skip_nested_value()
+            }
             BRACKET_START => {
-                with_node!(self.builder, ARRAY, self.parse_array())
+                self.depth += 1;
+                let result = with_node!(self.builder, ARRAY, self.parse_array());
+                self.depth -= 1;
+                result
             }
             BRACE_START => {
-                with_node!(self.builder, INLINE_TABLE, self.parse_inline_table())
+                self.depth += 1;
+                let result = with_node!(self.builder, INLINE_TABLE, self.parse_inline_table());
+                self.depth -= 1;
+                result
             }
             IDENT | BRACE_END => {
                 // FIXME(bit_flags): This branch is just a workaround.
@@ -783,6 +887,38 @@ impl<'p> Parser<'p> {
             }
             _ => self.error("expected value"),
         }
+    }
+
+    /// Report an array or inline table that would nest past
+    /// [`MAX_NESTING_DEPTH`], unless its key already was, then consume it,
+    /// brackets and braces balanced, as `ERROR` tokens without descending
+    /// into it.
+    ///
+    /// This loops rather than recursing, so no input can take it deeper
+    /// than the limit. An unclosed construct consumes the rest of the input.
+    fn skip_nested_value(&mut self) -> ParserResult<()> {
+        if !self.key_too_deep {
+            let _ = self.report_error(&nesting_too_deep_message());
+        }
+
+        let mut open: usize = 0;
+        while let Ok(token) = self.get_token() {
+            match token {
+                BRACKET_START | BRACE_START => open += 1,
+                BRACKET_END | BRACE_END => open = open.saturating_sub(1),
+                _ => {}
+            }
+            // Consume closing tokens without stepping past the whitespace and
+            // newline that follow the construct, as `parse_array` does.
+            if open == 0 {
+                self.builder.token(ERROR.into(), self.lexer.slice());
+                self.current_token = None;
+                break;
+            }
+            self.token_as(ERROR)?;
+        }
+
+        Err(())
     }
 
     fn parse_inline_table(&mut self) -> ParserResult<()> {

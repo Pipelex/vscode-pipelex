@@ -56,7 +56,7 @@ cursor --install-extension Pipelex.pipelex
 The VS Code extension ships with a WASM-based LSP (`@pipelex/lsp`) that runs automatically via Node IPC. No configuration required.
 
 The LSP provides:
-- **Diagnostics** — syntax errors, DOM validation, schema validation
+- **Diagnostics** — syntax errors, DOM validation, schema validation. A document nested deeper than 128 levels (every array, inline table and key segment counts) is a syntax error, here and in `plxt lint`
 - **Formatting** — on save, on demand, range formatting
 - **Completion** — key names, values, schema-driven suggestions
 - **Hover** — schema descriptions for keys and values
