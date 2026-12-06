@@ -38,6 +38,18 @@ const { formatted, changed, diagnostics: formatDiagnostics } = formatMthds(mthds
 // Formatter overrides use the same snake_case keys as `plxt fmt -o key=value`
 // and the API's /v1/format options passthrough.
 formatMthds(mthdsSource, { column_width: 100, align_entries: false });
+
+// An output budget, in UTF-8 bytes: alignment pads every row of a group to its
+// widest row, so a document can format to far more bytes than it holds. Past the
+// budget the formatter stops building and throws an error that
+// `isOutputTooLargeError` recognises (a malformed option throws another one).
+try {
+  formatMthds(mthdsSource, undefined, 8 * 1024 * 1024);
+} catch (error) {
+  if (isOutputTooLargeError(error)) {
+    // the formatted document would pass 8 MiB
+  }
+}
 ```
 
 The `Diagnostic` shape mirrors `@pipelex/sdk`'s `Diagnostic`/`DiagnosticRange`/`DiagnosticKind`: `location` and `range` are `null` (never absent) when the analysis cannot attribute a span.

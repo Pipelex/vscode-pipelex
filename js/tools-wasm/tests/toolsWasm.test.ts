@@ -23,7 +23,12 @@ const require = createRequire(import.meta.url);
 const tools = require("../dist/index.js") as {
   initialize(): Promise<void>;
   lintMthds(content: string): LintResult;
-  formatMthds(content: string, options?: FormatMthdsOptions): FormatResult;
+  formatMthds(
+    content: string,
+    options?: FormatMthdsOptions,
+    maxOutputBytes?: number
+  ): FormatResult;
+  isOutputTooLargeError(error: unknown): boolean;
 };
 
 /** Repo root, resolved from this package dir (`<root>/js/tools-wasm`). */
@@ -215,6 +220,43 @@ describe("format", () => {
     expect(() =>
       tools.formatMthds("a = 1\n", { column_width: [80] as any })
     ).toThrow(/column_width/);
+  });
+
+  it("formats within the output budget as without one", () => {
+    const content = "a = 1\nbb = 2\n";
+    const unbounded = tools.formatMthds(content);
+    const within = tools.formatMthds(
+      content,
+      undefined,
+      Buffer.byteLength(unbounded.formatted)
+    );
+    expect(within).toEqual(unbounded);
+  });
+
+  it("throws its own error past the output budget", () => {
+    // Many short keys and one long one: alignment pads every short line.
+    let content = "";
+    for (let idx = 0; idx < 200; idx++) content += `k${idx} = 1\n`;
+    content += `${"k".repeat(200)} = 1\n`;
+    let thrown: unknown;
+    try {
+      tools.formatMthds(content, undefined, 4096);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(tools.isOutputTooLargeError(thrown)).toBe(true);
+    expect(String((thrown as Error).message)).toMatch(/4096/);
+  });
+
+  it("does not take a malformed option for an output too large", () => {
+    let thrown: unknown;
+    try {
+      tools.formatMthds("a = 1\n", { column_width: "not-a-number" }, 4096);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(Error);
+    expect(tools.isOutputTooLargeError(thrown)).toBe(false);
   });
 
   it("throws on an unparseable option value", () => {

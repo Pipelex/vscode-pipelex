@@ -1176,3 +1176,125 @@ a = "b" # comment
 
     assert_format!(expected, &formatted);
 }
+
+fn format_within(
+    src: &str,
+    options: Options,
+    max_output_bytes: Option<usize>,
+) -> Result<String, formatter::FormatError> {
+    let dom = crate::parser::parse(src).into_dom();
+    formatter::format_with_path_scopes_within(
+        dom,
+        options,
+        &[],
+        std::iter::empty::<(&str, formatter::OptionsIncomplete)>(),
+        max_output_bytes,
+    )
+}
+
+/// Many short keys and one long one: entry alignment pads every short line to
+/// the long key's width.
+fn table_with_one_long_key(short_keys: usize, long_key_len: usize) -> String {
+    let mut src = String::new();
+    for idx in 0..short_keys {
+        src += &format!("k{idx} = 1\n");
+    }
+    src += &format!("{} = 1\n", "k".repeat(long_key_len));
+    src
+}
+
+#[test]
+fn output_budget_leaves_a_document_that_fits_unchanged() {
+    let src = table_with_one_long_key(20, 40);
+    let options = Options {
+        align_entries: true,
+        ..Default::default()
+    };
+    let unbounded = formatter::format(&src, options.clone());
+
+    assert_eq!(
+        format_within(&src, options.clone(), None).unwrap(),
+        unbounded
+    );
+    assert_eq!(
+        format_within(&src, options.clone(), Some(unbounded.len())).unwrap(),
+        unbounded,
+        "a document exactly at the budget formats as without one"
+    );
+    assert!(matches!(
+        format_within(&src, options, Some(unbounded.len() - 1)),
+        Err(formatter::FormatError::OutputBudgetExceeded(
+            formatter::OutputBudgetExceeded { max_bytes }
+        )) if max_bytes == unbounded.len() - 1
+    ));
+}
+
+#[test]
+fn output_budget_refuses_entry_alignment_past_it() {
+    let src = table_with_one_long_key(200, 200);
+    let options = Options {
+        align_entries: true,
+        ..Default::default()
+    };
+    assert!(formatter::format(&src, options.clone()).len() > 40_000);
+
+    let result = format_within(&src, options, Some(4_096));
+    assert!(matches!(
+        result,
+        Err(formatter::FormatError::OutputBudgetExceeded(_))
+    ));
+}
+
+#[test]
+fn output_budget_refuses_comment_alignment_past_it() {
+    let mut src = String::new();
+    for idx in 0..200 {
+        src += &format!("k{idx} = 1 # note\n");
+    }
+    src += &format!("long = \"{}\" # note\n", "v".repeat(200));
+    let options = Options {
+        align_entries: false,
+        align_comments: true,
+        ..Default::default()
+    };
+    assert!(formatter::format(&src, options.clone()).len() > 40_000);
+
+    let result = format_within(&src, options, Some(4_096));
+    assert!(matches!(
+        result,
+        Err(formatter::FormatError::OutputBudgetExceeded(_))
+    ));
+}
+
+#[test]
+fn output_budget_refuses_array_comment_alignment_past_it() {
+    let mut src = String::from("values = [\n");
+    for idx in 0..200 {
+        src += &format!("  {idx}, # note\n");
+    }
+    src += &format!("  \"{}\", # note\n]\n", "v".repeat(200));
+    let options = Options::default();
+    assert!(formatter::format(&src, options.clone()).len() > 40_000);
+
+    let result = format_within(&src, options, Some(4_096));
+    assert!(matches!(
+        result,
+        Err(formatter::FormatError::OutputBudgetExceeded(_))
+    ));
+}
+
+#[test]
+fn aligned_entries_pad_to_the_widest_key() {
+    let src = table_with_one_long_key(3, 6);
+    let formatted = formatter::format(
+        &src,
+        Options {
+            align_entries: true,
+            ..Default::default()
+        },
+    );
+    assert_format!(
+        "k0     = 1\nk1     = 1\nk2     = 1\nkkkkkk = 1\n",
+        &formatted
+    );
+}

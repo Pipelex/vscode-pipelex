@@ -12,8 +12,9 @@ use itertools::Itertools;
 use once_cell::unsync::OnceCell;
 use rowan::{GreenNode, NodeOrToken, TextRange};
 use std::{
+    cell::Cell,
     cmp,
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     iter::{repeat_n, FromIterator},
     ops::Range,
     rc::Rc,
@@ -198,12 +199,63 @@ impl Options {
     }
 }
 
+/// The formatted document would pass the output budget given to
+/// [`format_with_path_scopes_within`], so the formatter stopped building it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("the formatted document passes the {max_bytes}-byte output budget")]
+pub struct OutputBudgetExceeded {
+    /// The budget the formatted document passed, in bytes.
+    pub max_bytes: usize,
+}
+
+/// Why [`format_with_path_scopes_within`] produced no document.
+#[derive(Debug, thiserror::Error)]
+pub enum FormatError {
+    /// A scope's key pattern is invalid.
+    #[error(transparent)]
+    Scope(#[from] dom::Error),
+    /// The formatted document would pass the output budget.
+    #[error(transparent)]
+    OutputBudgetExceeded(#[from] OutputBudgetExceeded),
+}
+
+/// The output budget of one format call, shared by every [`Context`] it derives.
+///
+/// Alignment pads each row of a group to the group's widest row, so a document
+/// can format to far more bytes than it holds. Every string the formatter builds
+/// is part of the document it returns (or, for an array reformatted on several
+/// lines, no longer than its replacement), so once one passes the budget the
+/// document will too: the budget records it, and the formatter stops adding to
+/// what it builds.
+#[derive(Debug, Default)]
+struct OutputBudget {
+    max_bytes: Option<usize>,
+    exceeded: Cell<bool>,
+}
+
+impl OutputBudget {
+    /// Whether a string of `len` bytes still fits, recording a pass.
+    fn admits(&self, len: usize) -> bool {
+        if let Some(max_bytes) = self.max_bytes {
+            if len > max_bytes {
+                self.exceeded.set(true);
+            }
+        }
+        !self.exceeded.get()
+    }
+
+    fn exceeded(&self) -> bool {
+        self.exceeded.get()
+    }
+}
+
 #[derive(Debug, Clone)]
 struct Context {
     indent_level: usize,
     force_multiline: bool,
     errors: Rc<[TextRange]>,
     scopes: Rc<ScopedOptions>,
+    budget: Rc<OutputBudget>,
 }
 
 impl Default for Context {
@@ -213,6 +265,7 @@ impl Default for Context {
             force_multiline: Default::default(),
             errors: Rc::from([]),
             scopes: Default::default(),
+            budget: Default::default(),
         }
     }
 }
@@ -315,8 +368,42 @@ where
     I: IntoIterator<Item = (S, OptionsIncomplete)>,
     S: AsRef<str>,
 {
+    match format_with_path_scopes_within(dom, options, errors, scopes, None) {
+        Ok(formatted) => Ok(formatted),
+        Err(FormatError::Scope(err)) => Err(err),
+        Err(FormatError::OutputBudgetExceeded(_)) => {
+            unreachable!("a format without an output budget cannot pass one")
+        }
+    }
+}
+
+/// Formats a DOM root node with given scopes, within an output budget.
+///
+/// With `max_output_bytes`, the formatter stops building the document once it
+/// would pass that many bytes and answers [`FormatError::OutputBudgetExceeded`];
+/// a document that formats within the budget is formatted exactly as without
+/// one. `None` sets no budget.
+///
+/// **This doesn't check errors of the DOM.**
+pub fn format_with_path_scopes_within<I, S>(
+    dom: Node,
+    options: Options,
+    errors: &[TextRange],
+    scopes: I,
+    max_output_bytes: Option<usize>,
+) -> Result<String, FormatError>
+where
+    I: IntoIterator<Item = (S, OptionsIncomplete)>,
+    S: AsRef<str>,
+{
+    let budget = Rc::new(OutputBudget {
+        max_bytes: max_output_bytes,
+        exceeded: Cell::new(false),
+    });
+
     let mut c = Context {
         errors: errors.into(),
+        budget: budget.clone(),
         ..Context::default()
     };
 
@@ -339,13 +426,28 @@ where
         c,
     );
 
+    if budget.exceeded() {
+        return Err(over_budget(&budget));
+    }
+
     s = s.trim_end().into();
 
     if options.trailing_newline {
         s += options.newline();
     }
 
+    if !budget.admits(s.len()) {
+        return Err(over_budget(&budget));
+    }
+
     Ok(s)
+}
+
+fn over_budget(budget: &OutputBudget) -> FormatError {
+    OutputBudgetExceeded {
+        max_bytes: budget.max_bytes.unwrap_or(usize::MAX),
+    }
+    .into()
 }
 
 fn format_impl(node: SyntaxNode, options: Options, context: Context) -> String {
@@ -456,6 +558,9 @@ fn format_root(node: SyntaxNode, options: &Options, context: &Context) -> String
         let were_comments = !comments.is_empty();
 
         for (idx, comment) in comments.drain(0..).enumerate() {
+            if !context.budget.admits(formatted.len()) {
+                break;
+            }
             if idx != 0 {
                 *formatted += options.newline();
             }
@@ -470,6 +575,10 @@ fn format_root(node: SyntaxNode, options: &Options, context: &Context) -> String
     let mut scoped_options = options.clone();
 
     for c in node.children_with_tokens() {
+        if !context.budget.admits(formatted.trim_end().len()) {
+            break;
+        }
+
         if context.error_at(c.text_range()) {
             formatted += &c.to_string();
             continue;
@@ -724,6 +833,7 @@ fn add_entries(
         .collect::<Vec<_>>();
 
     let align_comments = options.should_align_comments(comment_count);
+    let base_len = formatted.len();
     *formatted += &format_rows(
         if !options.align_entries && !align_comments {
             0..0
@@ -742,6 +852,8 @@ fn add_entries(
         &rows,
         options.newline(),
         " ",
+        &context.budget,
+        base_len,
     );
 
     were_entries
@@ -887,6 +999,10 @@ fn format_inline_table(
 
     let mut node_index = 0;
     for c in node.children_with_tokens() {
+        if !context.budget.admits(formatted.len()) {
+            break;
+        }
+
         match c {
             NodeOrToken::Node(n) => {
                 if node_index != 0 {
@@ -1018,12 +1134,15 @@ fn format_array(node: SyntaxNode, options: &Options, context: &Context) -> impl 
             .collect::<Vec<_>>();
 
         let align_comments = options.should_align_comments(comment_count);
+        let base_len = formatted.len();
         *formatted += &format_rows(
             if align_comments { 0..usize::MAX } else { 0..0 },
             1..usize::MAX,
             &rows,
             options.newline(),
             " ",
+            &context.budget,
+            base_len,
         );
 
         were_values
@@ -1041,6 +1160,10 @@ fn format_array(node: SyntaxNode, options: &Options, context: &Context) -> impl 
 
     let mut node_index = 0;
     for c in node.children_with_tokens() {
+        if !context.budget.admits(formatted.len()) {
+            break;
+        }
+
         match c {
             NodeOrToken::Node(n) => match n.kind() {
                 VALUE => {
@@ -1229,13 +1352,20 @@ impl NewlineCount for &str {
     }
 }
 
-// FIXME(docs)
+/// Writes `rows` one per line, each row's items joined by `separator` over
+/// `separator_range`, and each item over `align_range` padded to the widest
+/// such span of the group, so the columns line up.
+///
+/// The rows are appended to a string already `base_len` bytes long: once that
+/// string would pass `budget`, writing stops.
 fn format_rows<R, S>(
     align_range: Range<usize>,
     separator_range: Range<usize>,
     rows: &[R],
     newline: &str,
     separator: &str,
+    budget: &OutputBudget,
+    base_len: usize,
 ) -> String
 where
     R: AsRef<[S]>,
@@ -1249,30 +1379,30 @@ where
         .flat_map(|r| r.as_ref().iter())
         .all(|s| !s.as_ref().contains('\n'));
 
-    let diff_widths = |range: Range<usize>, row: &R| -> usize {
-        let mut max_width = 0_usize;
-
-        for row in rows {
-            let row_len = row.as_ref().len();
-
-            let range =
-                cmp::min(range.start, row_len.saturating_sub(1))..cmp::min(range.end, row_len);
-
-            max_width = cmp::max(
-                max_width,
-                row.as_ref()[range]
-                    .iter()
-                    .map(|s| s.as_ref().chars().count())
-                    .sum(),
-            );
-        }
-
-        let row_width = row.as_ref()[range]
+    let span_width = |row: &R, range: Range<usize>| -> usize {
+        let row_len = row.as_ref().len();
+        let range = cmp::min(range.start, row_len.saturating_sub(1))..cmp::min(range.end, row_len);
+        row.as_ref()[range]
             .iter()
             .map(|s| s.as_ref().chars().count())
-            .sum::<usize>();
+            .sum()
+    };
 
-        max_width - row_width
+    // The widest span of the group over each range a row aligns, computed once
+    // per range rather than once per row, which would take time quadratic in
+    // the group's rows.
+    let mut max_widths: HashMap<(usize, usize), usize> = HashMap::new();
+    let mut diff_widths = |range: Range<usize>, row: &R| -> usize {
+        let max_width = *max_widths
+            .entry((range.start, range.end))
+            .or_insert_with(|| {
+                rows.iter()
+                    .map(|other| span_width(other, range.clone()))
+                    .max()
+                    .unwrap_or(0)
+            });
+
+        max_width - span_width(row, range)
     };
 
     for (row_idx, row) in rows.iter().enumerate() {
@@ -1290,6 +1420,10 @@ where
                 out += separator;
             }
 
+            if !budget.admits(base_len + out.len() + item.as_ref().len()) {
+                return out;
+            }
+
             out += item.as_ref();
 
             if can_align
@@ -1298,6 +1432,9 @@ where
                 && item_idx < row.as_ref().len() - 1
             {
                 let diff = diff_widths(last_align_idx..item_idx + 1, row);
+                if !budget.admits(base_len + out.len() + diff) {
+                    return out;
+                }
                 out.extend(repeat_n(" ", diff));
                 last_align_idx = item_idx + 1;
             }

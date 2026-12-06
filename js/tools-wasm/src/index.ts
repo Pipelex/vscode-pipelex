@@ -113,14 +113,36 @@ export function lintMthds(content: string): LintResult {
 }
 
 /**
+ * The `name` of the error {@link formatMthds} throws when the formatted
+ * document would pass its `maxOutputBytes` budget.
+ */
+export const OUTPUT_TOO_LARGE_ERROR = "OutputTooLargeError";
+
+/**
+ * Whether `error` is the one {@link formatMthds} throws when the formatted
+ * document would pass its `maxOutputBytes` budget, as opposed to a malformed
+ * option.
+ */
+export function isOutputTooLargeError(error: unknown): error is Error {
+  return error instanceof Error && error.name === OUTPUT_TOO_LARGE_ERROR;
+}
+
+/**
  * Format one MTHDS document with the canonical MTHDS defaults baked in. On a
  * syntax error the input is returned unchanged along with the blocking
  * diagnostics — it never throws for malformed MTHDS. It *does* throw for a
  * malformed `options` value (e.g. a non-numeric `column_width`).
+ *
+ * `maxOutputBytes` bounds the formatted document, in UTF-8 bytes: alignment
+ * pads every row of a group to its widest row, so a document can format to far
+ * more bytes than it holds, and past the budget the formatter stops building
+ * and throws an error {@link isOutputTooLargeError} recognises. A document that
+ * fits is formatted exactly as without a budget; omitted, there is none.
  */
 export function formatMthds(
   content: string,
-  options?: FormatMthdsOptions
+  options?: FormatMthdsOptions,
+  maxOutputBytes?: number
 ): FormatResult {
-  return loaded().format_mthds(content, options);
+  return loaded().format_mthds(content, options, maxOutputBytes);
 }

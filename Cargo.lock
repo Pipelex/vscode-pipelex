@@ -1741,6 +1741,7 @@ dependencies = [
  "serde",
  "taplo",
  "taplo-common",
+ "thiserror 1.0.57",
  "time",
  "tokio",
  "tracing",
@@ -1775,6 +1776,7 @@ version = "0.1.0"
 dependencies = [
  "console_error_panic_hook",
  "getrandom 0.2.12",
+ "js-sys",
  "pipelex-common",
  "serde",
  "serde-wasm-bindgen",

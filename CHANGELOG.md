@@ -1,5 +1,15 @@
 # Pipelex IDE Extension and `plxt` CLI Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **`format_mthds` takes an output budget**: `pipelex-tools-py`'s `format_mthds(content, *, options=None, max_output_bytes=None)` and `@pipelex/tools-wasm`'s `formatMthds(content, options?, maxOutputBytes?)` accept a budget in UTF-8 bytes for the formatted document, past which the formatter stops building it and raises `pipelex_tools.OutputTooLargeError` (not a `ValueError`, which still means a malformed option) or throws an error that `isOutputTooLargeError` recognises. Alignment pads every row of a group to its widest row, so a document can format to far more bytes than it holds; a caller such as a server now bounds that while the document is built. With no budget, formatting is unchanged.
+
+### Fixed
+
+- **Aligning a long group of entries or comments takes time in proportion to its rows**: the formatter measures each aligned column's width once per group rather than once per row, so `plxt fmt`, the editor and both libraries align a table of many keys in linear time, with the same output.
+
 ## [0.24.4] - 2026-12-06
 
 ### Changed
