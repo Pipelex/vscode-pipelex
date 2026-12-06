@@ -224,6 +224,41 @@ mod tests {
     }
 
     #[test]
+    fn deeply_nested_content_returns_input_unchanged_with_diagnostic() {
+        // Far past the parser's nesting limit: the format answers with the
+        // input verbatim and one syntax diagnostic rather than descending.
+        let depth = 100_000;
+        let input = format!("key = {}1{}\n", "{ a = ".repeat(depth), " }".repeat(depth));
+        let outcome = format_mthds_impl(&input, &[]).expect("must not raise");
+        assert!(!outcome.changed);
+        assert_eq!(outcome.diagnostics.len(), 1, "{:?}", outcome.diagnostics);
+        assert_eq!(outcome.diagnostics[0].kind, DiagnosticKind::Syntax);
+        assert_eq!(
+            outcome.diagnostics[0].message,
+            parser::nesting_too_deep_message()
+        );
+    }
+
+    #[test]
+    fn content_nested_to_the_limit_formats_on_a_small_stack() {
+        // The deepest content the parser accepts formats on a thread with a
+        // small stack, a fraction of what a thread usually gets (a debug
+        // build, as tests run, takes several times the stack of the release
+        // build the bindings ship).
+        let arrays = parser::MAX_NESTING_DEPTH - 1;
+        let input = format!("key = {}1{}\n", "[".repeat(arrays), "]".repeat(arrays));
+        let outcome = std::thread::Builder::new()
+            .stack_size(1024 * 1024)
+            .spawn(move || format_mthds_impl(&input, &[]))
+            .expect("spawn format thread")
+            .join()
+            .expect("format thread must not crash")
+            .expect("format should succeed");
+        assert!(outcome.diagnostics.is_empty(), "{:?}", outcome.diagnostics);
+        assert!(outcome.changed);
+    }
+
+    #[test]
     fn malformed_option_value_is_an_error() {
         // `column_width` parses as usize; a non-numeric value is rejected.
         let result =
