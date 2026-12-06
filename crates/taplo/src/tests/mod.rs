@@ -5,6 +5,7 @@ mod generated {
 }
 
 mod formatter;
+mod nesting;
 
 #[test]
 fn time_in_arrays() {

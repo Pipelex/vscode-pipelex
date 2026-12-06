@@ -273,6 +273,54 @@ mod tests {
         }
     }
 
+    /// `key = [[...[1]...]]`, nested `levels` levels deep in all.
+    fn nested_arrays(levels: usize) -> String {
+        let arrays = levels - 1;
+        format!("key = {}1{}\n", "[".repeat(arrays), "]".repeat(arrays))
+    }
+
+    #[test]
+    fn deeply_nested_content_reports_a_syntax_diagnostic() {
+        // Far past the parser's nesting limit, in both nesting forms: the
+        // lint answers with one syntax diagnostic rather than descending.
+        for content in [
+            nested_arrays(100_000),
+            format!("{} = 1\n", vec!["a"; 100_000].join(".")),
+        ] {
+            let diagnostics = lint_mthds_impl(&content).expect("lint should succeed");
+            assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+            assert_eq!(diagnostics[0].kind, DiagnosticKind::Syntax);
+            assert_eq!(
+                diagnostics[0].message,
+                taplo::parser::nesting_too_deep_message()
+            );
+        }
+    }
+
+    #[test]
+    fn content_nested_to_the_limit_lints_on_a_small_stack() {
+        // The deepest content the parser accepts goes through every stage
+        // (syntax, semantic, schema) on a thread with a small stack, so the
+        // limit keeps the whole lint within any thread a caller runs it on.
+        let content = nested_arrays(taplo::parser::MAX_NESTING_DEPTH);
+        let diagnostics = std::thread::Builder::new()
+            .stack_size(SMALL_STACK_BYTES)
+            .spawn(move || lint_mthds_offline(&content))
+            .expect("spawn lint thread")
+            .join()
+            .expect("lint thread must not crash")
+            .expect("lint should succeed");
+        assert!(
+            diagnostics.iter().all(|d| d.kind == DiagnosticKind::Schema),
+            "content at the limit passes the syntax and semantic stages: {diagnostics:?}"
+        );
+    }
+
+    /// A small thread stack, a fraction of what a thread usually gets. Tests
+    /// run a debug build, which takes several times the stack of the release
+    /// build the bindings ship, so a release build fits in far less.
+    const SMALL_STACK_BYTES: usize = 1024 * 1024;
+
     #[test]
     fn offline_path_resolves_synchronously() {
         // Guards the `now_or_never` contract: the offline schema stage must
