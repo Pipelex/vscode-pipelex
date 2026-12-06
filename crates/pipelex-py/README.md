@@ -40,7 +40,7 @@ print(linted["diagnostics"])
 
 ## API
 
-`format_mthds(content: str, *, options: dict | None = None) -> dict`
+`format_mthds(content: str, *, options: dict | None = None, max_output_bytes: int | None = None) -> dict`
 
 Returns:
 
@@ -50,6 +50,17 @@ Returns:
     "changed": bool,
     "diagnostics": list[dict],
 }
+```
+
+A syntax error never raises: the content comes back unchanged with the blocking diagnostics. A malformed `options` value raises `ValueError`.
+
+`max_output_bytes` bounds the formatted document, in UTF-8 bytes. Alignment pads every row of a group to its widest row, so a document can format to far more bytes than it holds; past the budget the formatter stops building the document and raises `pipelex_tools.OutputTooLargeError`, whose `args` are `(message, max_output_bytes)`. It is not a `ValueError`, so a caller tells it apart from a malformed option. A document that fits is formatted exactly as without a budget, and `None`, the default, sets none.
+
+```python
+try:
+    result = pipelex_tools.format_mthds(content, max_output_bytes=8 * 1024 * 1024)
+except pipelex_tools.OutputTooLargeError:
+    ...  # the formatted document would pass 8 MiB
 ```
 
 `lint_mthds(content: str, *, source: str | None = None) -> dict`

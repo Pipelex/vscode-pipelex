@@ -20,6 +20,7 @@ crate-type = ["cdylib"]
 pipelex-common = { path = "../pipelex-common", features = ["tools"] }
 
 console_error_panic_hook = { version = "0.1.7" }
+js-sys                   = { version = "0.3.72" }
 # ahash (via taplo-common) seeds its hashers from getrandom, which needs the
 # `js` backend on wasm32-unknown-unknown.
 getrandom  = { workspace = true, features = ["js"] }
