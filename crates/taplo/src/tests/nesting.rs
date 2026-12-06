@@ -131,6 +131,38 @@ fn table_array_header_counts_its_array() {
 }
 
 #[test]
+fn table_headers_count_the_arrays_of_tables_they_reach_through() {
+    // `[a.b]` after `[[a]]` lands in the last table of the array `a`, one
+    // level deeper than after `[a]`.
+    let header = vec!["a"; MAX_NESTING_DEPTH / 2].join(".");
+    assert_eq!(nesting_errors(&format!("[{header}]\n[{header}.b]\n")), 0);
+    let headers = (1..=MAX_NESTING_DEPTH / 2)
+        .map(|segments| format!("[[{}]]\n", vec!["a"; segments].join(".")))
+        .collect::<String>();
+    assert_eq!(nesting_errors(&headers), 0);
+    assert_eq!(nesting_errors(&format!("{headers}[{header}.b]\n")), 1);
+}
+
+#[test]
+fn key_past_the_limit_builds_no_table() {
+    // The whole key is rejected, so the DOM files its value under no part of
+    // its path.
+    let src = format!("{}.extra = 1\n", vec!["a"; MAX_NESTING_DEPTH].join("."));
+    let parse = parse(&src);
+    assert_eq!(parse.errors.len(), 1, "{:#?}", parse.errors);
+    assert_eq!(dom_depth(parse.into_dom()), 0);
+}
+
+#[test]
+fn quoted_and_bare_segments_name_the_same_array_of_tables() {
+    let headers = (1..=MAX_NESTING_DEPTH / 2)
+        .map(|segments| format!("[[{}]]\n", vec!["a"; segments].join(".")))
+        .collect::<String>();
+    let quoted = vec!["'a'"; MAX_NESTING_DEPTH / 2].join(".");
+    assert_eq!(nesting_errors(&format!("{headers}[{quoted}.b]\n")), 1);
+}
+
+#[test]
 fn inline_table_siblings_start_from_the_table_level() {
     // Each entry of an inline table deepens only itself, so many dotted
     // siblings do not add up.
@@ -147,7 +179,13 @@ fn deeply_nested_documents_stay_within_the_limit_everywhere() {
     // validating it and formatting all finish, and the DOM is no deeper than
     // the limit.
     let header = vec!["a"; FAR_PAST_THE_LIMIT].join(".");
+    // Each header reaches through the arrays of tables the ones before it
+    // opened.
+    let array_headers = (1..=2 * MAX_NESTING_DEPTH)
+        .map(|segments| format!("[[{}]]\n", vec!["a"; segments].join(".")))
+        .collect::<String>();
     for src in [
+        array_headers,
         nested_arrays(FAR_PAST_THE_LIMIT),
         nested_inline_tables(FAR_PAST_THE_LIMIT),
         dotted_key(FAR_PAST_THE_LIMIT),

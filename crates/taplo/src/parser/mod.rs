@@ -3,11 +3,15 @@
 use crate::{
     dom::{self, FromSyntax},
     syntax::{SyntaxKind, SyntaxKind::*, SyntaxNode},
-    util::{allowed_chars, check_escape},
+    util::{allowed_chars, check_escape, unescape},
 };
 use logos::{Lexer, Logos};
 use rowan::{GreenNode, GreenNodeBuilder, TextRange, TextSize};
-use std::convert::TryInto;
+use std::{
+    collections::{hash_map::DefaultHasher, HashSet},
+    convert::TryInto,
+    hash::{Hash, Hasher},
+};
 
 #[macro_use]
 mod macros;
@@ -47,14 +51,17 @@ pub fn parse(source: &str) -> Parse {
 /// The deepest a document may nest, in levels.
 ///
 /// Every array, every inline table and every segment of a key, dotted keys
-/// and table headers included, opens one level; a table-array header (`[[a]]`)
-/// opens one more for its array. A construct that would go deeper is reported
-/// as a syntax error ([`nesting_too_deep_message`]) and its contents are
-/// skipped without being parsed, so the syntax tree, and the DOM, the
-/// formatter and schema validation built over it, never nest deeper than this.
+/// and table headers included, opens one level. A table-array header
+/// (`[[a]]`) opens one more for its array, and so does every array of tables
+/// a later header reaches through, as `[a.b]` does after `[[a]]`: the header
+/// lands in that array's last table. A key or a construct that would go
+/// deeper is reported as a syntax error ([`nesting_too_deep_message`]) and
+/// skipped without being parsed, a key whole, so the syntax tree, and the
+/// DOM, the formatter and schema validation built over it, never nest deeper
+/// than this.
 ///
 /// The parser and every walk over its tree recurse once per level, so the
-/// limit is what keeps them within the stack of any thread they run on.
+/// limit is what bounds how deep they go.
 pub const MAX_NESTING_DEPTH: usize = 128;
 
 /// The message of the syntax error reported where a document nests deeper
@@ -100,6 +107,59 @@ pub(crate) struct Parser<'p> {
     // Whether the key being parsed went past `MAX_NESTING_DEPTH`, which is
     // then reported once for the key and its value together.
     key_too_deep: bool,
+    // The path of every table-array header so far, as `KeyScan` hashes it, so
+    // a later header that reaches through one counts its extra level.
+    array_table_paths: HashSet<u64>,
+}
+
+/// A key's segments, read ahead of parsing it.
+struct KeyScan {
+    /// The tokens the key spans, whitespace and comments aside, so a key
+    /// past the limit can be consumed whole.
+    tokens: usize,
+    /// For each segment, a hash of the key's path up to and including it,
+    /// from its unescaped names, as the DOM compares keys.
+    path_hashes: Vec<u64>,
+}
+
+impl KeyScan {
+    fn segments(&self) -> usize {
+        self.path_hashes.len()
+    }
+}
+
+fn is_key_segment(token: SyntaxKind) -> bool {
+    matches!(
+        token,
+        IDENT
+            | IDENT_WITH_GLOB
+            | INTEGER
+            | INTEGER_HEX
+            | INTEGER_BIN
+            | INTEGER_OCT
+            | STRING_LITERAL
+            | STRING
+            | FLOAT
+            | BOOL
+    )
+}
+
+/// The names a key token stands for: one, except a float such as `1.2`,
+/// which `parse_ident` splits into two segments.
+fn key_segment_names(token: SyntaxKind, slice: &str) -> Vec<String> {
+    match token {
+        STRING => {
+            let inner = slice.strip_prefix('"').unwrap_or(slice);
+            let inner = inner.strip_suffix('"').unwrap_or(inner);
+            vec![unescape(inner).unwrap_or_else(|_| inner.to_owned())]
+        }
+        STRING_LITERAL => {
+            let inner = slice.strip_prefix('\'').unwrap_or(slice);
+            vec![inner.strip_suffix('\'').unwrap_or(inner).to_owned()]
+        }
+        FLOAT => slice.split('.').map(str::to_owned).collect(),
+        _ => vec![slice.to_owned()],
+    }
 }
 
 impl Parser<'_> {
@@ -139,6 +199,7 @@ impl<'p> Parser<'p> {
             depth: 0,
             table_depth: 0,
             key_too_deep: false,
+            array_table_paths: HashSet::new(),
         }
     }
 
@@ -422,29 +483,21 @@ impl<'p> Parser<'p> {
     }
 
     fn parse_table_header(&mut self) -> ParserResult<()> {
-        // A header names its table from the root; its entries sit one level
-        // below each of its key segments.
-        self.depth = 0;
         self.table_depth = 0;
         self.must_token_or(BRACKET_START, r#"expected "[""#)?;
-        let _ = with_node!(self.builder, KEY, self.parse_key());
-        self.table_depth = self.depth;
+        let _ = with_node!(self.builder, KEY, self.parse_header_key(false));
         self.must_token_or(BRACKET_END, r#"expected "]""#)?;
 
         Ok(())
     }
 
     fn parse_table_array_header(&mut self) -> ParserResult<()> {
-        // As for a table header, plus one level for the array that holds
-        // the tables.
-        self.depth = 1;
         self.table_depth = 0;
         self.skip_whitespace = false;
         self.must_token_or(BRACKET_START, r#"expected "[[""#)?;
         self.must_token_or(BRACKET_START, r#"expected "[[""#)?;
         self.skip_whitespace = true;
-        let _ = with_node!(self.builder, KEY, self.parse_key());
-        self.table_depth = self.depth;
+        let _ = with_node!(self.builder, KEY, self.parse_header_key(true));
         self.skip_whitespace = false;
         let _ = self.must_token_or(BRACKET_END, r#"expected "]]""#);
 
@@ -477,58 +530,119 @@ impl<'p> Parser<'p> {
     }
 
     fn parse_entry_parts(&mut self) -> ParserResult<()> {
-        with_node!(self.builder, KEY, self.parse_key())?;
+        let scan = self.scan_key();
+        let depth = self.depth + scan.segments();
+        with_node!(self.builder, KEY, self.parse_key_within_limit(&scan, depth))?;
+        // A rejected key takes its value with it: an array or inline table
+        // there is skipped without a second error.
+        self.depth = if self.key_too_deep {
+            MAX_NESTING_DEPTH
+        } else {
+            depth
+        };
         self.must_token_or(EQ, r#"expected "=""#)?;
         with_node!(self.builder, VALUE, self.parse_value())?;
 
         Ok(())
     }
 
-    /// Parse one segment of a key, counting it towards the nesting depth.
-    ///
-    /// A segment that would take the key past [`MAX_NESTING_DEPTH`] is
-    /// reported once per key and kept in the tree as an `ERROR` token rather
-    /// than an `IDENT`, so the DOM never builds a table for it.
-    fn parse_key_segment(&mut self) -> ParserResult<()> {
-        let token = self.get_token()?;
-        let segments = match token {
-            // A key such as `1.2` is lexed as one float and split into two
-            // segments by `parse_ident`.
-            FLOAT => self.lexer.slice().split('.').count(),
-            _ => 1,
-        };
-
-        let is_segment = matches!(
-            token,
-            IDENT
-                | IDENT_WITH_GLOB
-                | INTEGER
-                | INTEGER_HEX
-                | INTEGER_BIN
-                | INTEGER_OCT
-                | STRING_LITERAL
-                | STRING
-                | FLOAT
-                | BOOL
-        );
-
-        if is_segment && self.depth + segments > MAX_NESTING_DEPTH {
-            if !self.key_too_deep {
-                let _ = self.report_error(&nesting_too_deep_message());
-                self.key_too_deep = true;
+    /// Parse a table header's key and set the level of the entries under it:
+    /// one per segment, one more for each array of tables an earlier header
+    /// opened along the path, which the DOM reaches through to its last
+    /// table, and one more for the array of a table-array header.
+    fn parse_header_key(&mut self, array: bool) -> ParserResult<()> {
+        let scan = self.scan_key();
+        let last = scan.segments().saturating_sub(1);
+        let mut depth = usize::from(array);
+        for (index, hash) in scan.path_hashes.iter().enumerate() {
+            depth += 1;
+            if index < last && self.array_table_paths.contains(hash) {
+                depth += 1;
             }
-            return self.token_as(ERROR);
         }
 
-        self.parse_ident()?;
-        self.depth += segments;
+        let result = self.parse_key_within_limit(&scan, depth);
+        if self.key_too_deep {
+            // A rejected header names no table, so the DOM puts the entries
+            // that follow it in the root table.
+            self.table_depth = 0;
+            self.key_too_deep = false;
+        } else {
+            self.table_depth = depth;
+            if let (true, Some(hash)) = (array, scan.path_hashes.last()) {
+                self.array_table_paths.insert(*hash);
+            }
+        }
+        result
+    }
+
+    /// Read the key at the current token ahead, without consuming it.
+    ///
+    /// This mirrors `parse_key`: segments separated by periods, with the
+    /// whitespace and comments `step` passes over. It loops, so a key of any
+    /// length is read in constant stack.
+    fn scan_key(&mut self) -> KeyScan {
+        let mut scan = KeyScan {
+            tokens: 0,
+            path_hashes: Vec::new(),
+        };
+        let Ok(mut token) = self.get_token() else {
+            return scan;
+        };
+        let mut lexer = self.lexer.clone();
+        let mut path_hash: u64 = 0;
+        let mut expect_segment = true;
+
+        loop {
+            if expect_segment {
+                if !is_key_segment(token) {
+                    break;
+                }
+                for name in key_segment_names(token, lexer.slice()) {
+                    let mut hasher = DefaultHasher::new();
+                    path_hash.hash(&mut hasher);
+                    name.hash(&mut hasher);
+                    path_hash = hasher.finish();
+                    scan.path_hashes.push(path_hash);
+                }
+            } else if token != PERIOD {
+                break;
+            }
+            scan.tokens += 1;
+            expect_segment = !expect_segment;
+
+            token = loop {
+                match lexer.next() {
+                    Some(WHITESPACE | COMMENT | ERROR) => continue,
+                    Some(next) => break next,
+                    None => return scan,
+                }
+            };
+        }
+
+        scan
+    }
+
+    /// Parse a key that `scan` read ahead, taking what it names to `depth`.
+    ///
+    /// Past [`MAX_NESTING_DEPTH`], the key is reported and consumed whole as
+    /// `ERROR` tokens, so the DOM files nothing under any part of it.
+    fn parse_key_within_limit(&mut self, scan: &KeyScan, depth: usize) -> ParserResult<()> {
+        self.key_too_deep = false;
+        if depth <= MAX_NESTING_DEPTH {
+            return self.parse_key();
+        }
+
+        let _ = self.report_error(&nesting_too_deep_message());
+        self.key_too_deep = true;
+        for _ in 0..scan.tokens {
+            self.token_as(ERROR)?;
+        }
         Ok(())
     }
 
     fn parse_key(&mut self) -> ParserResult<()> {
-        self.key_too_deep = false;
-
-        if self.parse_key_segment().is_err() {
+        if self.parse_ident().is_err() {
             return self.report_error("expected identifier");
         }
 
@@ -556,7 +670,7 @@ impl<'p> Parser<'p> {
                 BRACKET_START if self.key_pattern_syntax => {
                     self.step();
 
-                    match self.parse_key_segment() {
+                    match self.parse_ident() {
                         Ok(_) => {}
                         Err(_) => return self.error("expected identifier"),
                     }
@@ -571,7 +685,7 @@ impl<'p> Parser<'p> {
                 }
                 _ => {
                     if after_period {
-                        match self.parse_key_segment() {
+                        match self.parse_ident() {
                             Ok(_) => {}
                             Err(_) => return self.report_error("expected identifier"),
                         }

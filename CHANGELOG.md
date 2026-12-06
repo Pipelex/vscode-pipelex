@@ -4,7 +4,7 @@
 
 ### Changed
 
-- **A document may nest at most 128 levels**: `plxt`, the editor, `pipelex-tools-py` and `@pipelex/tools-wasm` count every array, every inline table and every segment of a key or table header as one level, and report a syntax error, `nesting is too deep`, on the first construct past the 128th, which they skip without parsing it; `format_mthds` and `lint_mthds` answer with that diagnostic like any other syntax error. Parsing, formatting and validating a document of any depth therefore stays within a small thread stack, and a method, which nests a handful of levels, is not affected.
+- **A document may nest at most 128 levels**: `plxt`, the editor, `pipelex-tools-py` and `@pipelex/tools-wasm` count every array, every inline table and every segment of a key or table header as one level, plus one for each array of tables a table header opens or reaches through, and report a syntax error, `nesting is too deep`, on the first key or construct past the 128th, which they skip without parsing it; `format_mthds` and `lint_mthds` answer with that diagnostic like any other syntax error. A method nests a handful of levels, so none is affected.
 
 ## [0.24.3] - 2026-12-04
 
