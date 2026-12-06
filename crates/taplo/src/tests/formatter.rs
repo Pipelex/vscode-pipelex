@@ -1230,6 +1230,41 @@ fn output_budget_leaves_a_document_that_fits_unchanged() {
 }
 
 #[test]
+fn output_budget_leaves_out_the_trailing_whitespace_it_trims() {
+    // The last line's comment keeps trailing spaces until the document is trimmed.
+    let src = "a = 1 # foo      ";
+    let unbounded = format_within(src, Options::default(), None).unwrap();
+    assert_eq!(unbounded, "a = 1 # foo\n");
+    assert_eq!(
+        format_within(src, Options::default(), Some(unbounded.len())).unwrap(),
+        unbounded
+    );
+}
+
+#[test]
+fn output_budget_refuses_a_group_whose_entries_each_fit() {
+    // Each array fits the budget alone, the group of them does not.
+    let mut array = String::from("[\n");
+    for idx in 0..40 {
+        array += &format!("  {idx}, # note\n");
+    }
+    array += &format!("  \"{}\", # note\n]", "v".repeat(100));
+    let one = format!("k = {array}\n");
+    let one_formatted = formatter::format(&one, Options::default());
+
+    let mut group = String::new();
+    for idx in 0..10 {
+        group += &format!("k{idx} = {array}\n");
+    }
+    let budget = 3 * one_formatted.len();
+    assert!(format_within(&one, Options::default(), Some(budget)).is_ok());
+    assert!(matches!(
+        format_within(&group, Options::default(), Some(budget)),
+        Err(formatter::FormatError::OutputBudgetExceeded(_))
+    ));
+}
+
+#[test]
 fn output_budget_refuses_entry_alignment_past_it() {
     let src = table_with_one_long_key(200, 200);
     let options = Options {

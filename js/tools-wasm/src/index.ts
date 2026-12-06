@@ -137,12 +137,36 @@ export function isOutputTooLargeError(error: unknown): error is Error {
  * pads every row of a group to its widest row, so a document can format to far
  * more bytes than it holds, and past the budget the formatter stops building
  * and throws an error {@link isOutputTooLargeError} recognises. A document that
- * fits is formatted exactly as without a budget; omitted, there is none.
+ * fits is formatted exactly as without a budget; omitted, there is none. A
+ * budget that is not a whole number from 0 to {@link MAX_OUTPUT_BYTES_LIMIT}
+ * throws a `RangeError`.
  */
 export function formatMthds(
   content: string,
   options?: FormatMthdsOptions,
   maxOutputBytes?: number
 ): FormatResult {
+  if (maxOutputBytes !== undefined) {
+    checkMaxOutputBytes(maxOutputBytes);
+  }
   return loaded().format_mthds(content, options, maxOutputBytes);
+}
+
+/** The largest budget the WASM binding carries: an unsigned 32-bit count of bytes. */
+export const MAX_OUTPUT_BYTES_LIMIT = 0xffff_ffff;
+
+/**
+ * Refuse a budget the binding cannot carry as given, which it would otherwise
+ * wrap silently (`2 ** 32` to 0, `-1` to 4 GiB, `NaN` to 0).
+ */
+function checkMaxOutputBytes(maxOutputBytes: number): void {
+  if (
+    !Number.isInteger(maxOutputBytes) ||
+    maxOutputBytes < 0 ||
+    maxOutputBytes > MAX_OUTPUT_BYTES_LIMIT
+  ) {
+    throw new RangeError(
+      `maxOutputBytes must be a whole number of bytes from 0 to ${MAX_OUTPUT_BYTES_LIMIT}, got ${maxOutputBytes}`
+    );
+  }
 }

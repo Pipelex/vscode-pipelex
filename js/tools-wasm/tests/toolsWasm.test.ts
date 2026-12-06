@@ -248,6 +248,20 @@ describe("format", () => {
     expect(String((thrown as Error).message)).toMatch(/4096/);
   });
 
+  it.each([2 ** 32, -1, Number.NaN, Number.POSITIVE_INFINITY, 1.5])(
+    "refuses a budget it cannot carry as given (%s)",
+    (budget) => {
+      let thrown: unknown;
+      try {
+        tools.formatMthds("a = 1\n", undefined, budget);
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(RangeError);
+      expect(tools.isOutputTooLargeError(thrown)).toBe(false);
+    }
+  );
+
   it("does not take a malformed option for an output too large", () => {
     let thrown: unknown;
     try {

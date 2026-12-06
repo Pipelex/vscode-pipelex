@@ -4,7 +4,7 @@
 
 ### Changed
 
-- **`format_mthds` takes an output budget**: `pipelex-tools-py`'s `format_mthds(content, *, options=None, max_output_bytes=None)` and `@pipelex/tools-wasm`'s `formatMthds(content, options?, maxOutputBytes?)` accept a budget in UTF-8 bytes for the formatted document, past which the formatter stops building it and raises `pipelex_tools.OutputTooLargeError` (not a `ValueError`, which still means a malformed option) or throws an error that `isOutputTooLargeError` recognises. Alignment pads every row of a group to its widest row, so a document can format to far more bytes than it holds; a caller such as a server now bounds that while the document is built. With no budget, formatting is unchanged.
+- **`format_mthds` takes an output budget**: `pipelex-tools-py`'s `format_mthds(content, *, options=None, max_output_bytes=None)` and `@pipelex/tools-wasm`'s `formatMthds(content, options?, maxOutputBytes?)` accept a budget in UTF-8 bytes for the formatted document, past which the formatter stops building it and raises `pipelex_tools.OutputTooLargeError` (not a `ValueError`, which still means a malformed option) or throws an error that `isOutputTooLargeError` recognises; a JavaScript budget that is not a whole number from 0 to 2^32 - 1 throws a `RangeError`. Alignment pads every row of a group to its widest row, so a document can format to far more bytes than it holds; a caller such as a server now bounds that while the document is built. With no budget, formatting is unchanged.
 
 ### Fixed
 

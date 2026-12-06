@@ -43,6 +43,7 @@ formatMthds(mthdsSource, { column_width: 100, align_entries: false });
 // widest row, so a document can format to far more bytes than it holds. Past the
 // budget the formatter stops building and throws an error that
 // `isOutputTooLargeError` recognises (a malformed option throws another one).
+// A budget that is not a whole number from 0 to 2^32 - 1 throws a RangeError.
 try {
   formatMthds(mthdsSource, undefined, 8 * 1024 * 1024);
 } catch (error) {

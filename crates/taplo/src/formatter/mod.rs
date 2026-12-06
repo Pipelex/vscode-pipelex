@@ -222,30 +222,113 @@ pub enum FormatError {
 /// The output budget of one format call, shared by every [`Context`] it derives.
 ///
 /// Alignment pads each row of a group to the group's widest row, so a document
-/// can format to far more bytes than it holds. Every string the formatter builds
-/// is part of the document it returns (or, for an array reformatted on several
-/// lines, no longer than its replacement), so once one passes the budget the
-/// document will too: the budget records it, and the formatter stops adding to
-/// what it builds.
+/// can format to far more bytes than it holds. The formatter builds the document
+/// in pieces: the string a container is writing, the strings of the containers
+/// around it, written so far, and the entries, values and comments it has
+/// formatted and holds back until their group is aligned. Every piece ends up in
+/// the document (an array reformatted on several lines replaces a version no
+/// longer than itself), so the budget counts the held pieces in `held` and
+/// checks each string against what is left: once the pieces would pass the
+/// budget, the document would too, and the formatter stops adding to them.
+///
+/// Trailing whitespace is left out of each check, since the document's own is
+/// trimmed, so a document that fits the budget is never refused.
 #[derive(Debug, Default)]
 struct OutputBudget {
     max_bytes: Option<usize>,
     exceeded: Cell<bool>,
+    /// Bytes of the held pieces: the strings of the enclosing containers, and the
+    /// formatted entries, values and comments waiting for their group.
+    held: Cell<usize>,
 }
 
 impl OutputBudget {
-    /// Whether a string of `len` bytes still fits, recording a pass.
+    fn is_bounded(&self) -> bool {
+        self.max_bytes.is_some()
+    }
+
+    /// Whether a string of `len` bytes still fits beside the held pieces,
+    /// recording a pass.
     fn admits(&self, len: usize) -> bool {
-        if let Some(max_bytes) = self.max_bytes {
-            if len > max_bytes {
-                self.exceeded.set(true);
-            }
+        let Some(max_bytes) = self.max_bytes else {
+            return true;
+        };
+        if len.saturating_add(self.held.get()) > max_bytes {
+            self.exceeded.set(true);
         }
         !self.exceeded.get()
     }
 
     fn exceeded(&self) -> bool {
         self.exceeded.get()
+    }
+
+    fn hold(&self, bytes: usize) {
+        self.held.set(self.held.get().saturating_add(bytes));
+    }
+
+    fn release(&self, bytes: usize) {
+        self.held.set(self.held.get().saturating_sub(bytes));
+    }
+
+    /// Holds `bytes` until the returned guard drops: the string a container has
+    /// written so far, while one of its children is formatted.
+    fn hold_while(&self, bytes: usize) -> HeldBytes<'_> {
+        self.hold(bytes);
+        HeldBytes {
+            budget: self,
+            bytes,
+        }
+    }
+}
+
+struct HeldBytes<'b> {
+    budget: &'b OutputBudget,
+    bytes: usize,
+}
+
+impl Drop for HeldBytes<'_> {
+    fn drop(&mut self) {
+        self.budget.release(self.bytes);
+    }
+}
+
+/// The length of `text` without its trailing whitespace.
+fn trimmed_len(text: &str) -> usize {
+    text.trim_end().len()
+}
+
+/// The bytes a formatted entry holds while it waits for its group.
+fn entry_held_bytes(entry: &FormattedEntry) -> usize {
+    entry.key.len() + entry.value.len() + entry.comment.as_deref().map_or(0, trimmed_len)
+}
+
+/// The bytes a formatted array value holds while it waits for its group.
+fn value_held_bytes(value: &(String, Option<String>)) -> usize {
+    value.0.len() + value.1.as_deref().map_or(0, trimmed_len)
+}
+
+/// The length without trailing whitespace of a string that only grows, measured
+/// again over what was appended since the last call, so the whitespace it ends
+/// with is scanned once however many times it is measured.
+#[derive(Default)]
+struct TrimmedLen {
+    measured: usize,
+    trimmed: usize,
+}
+
+impl TrimmedLen {
+    fn of(&mut self, text: &str) -> usize {
+        if text.len() < self.measured {
+            *self = Self::default();
+        }
+        let appended = &text[self.measured..];
+        let appended_trimmed = appended.trim_end().len();
+        if appended_trimmed > 0 {
+            self.trimmed = self.measured + appended_trimmed;
+        }
+        self.measured = text.len();
+        self.trimmed
     }
 }
 
@@ -398,7 +481,7 @@ where
 {
     let budget = Rc::new(OutputBudget {
         max_bytes: max_output_bytes,
-        exceeded: Cell::new(false),
+        ..OutputBudget::default()
     });
 
     let mut c = Context {
@@ -453,6 +536,14 @@ fn over_budget(budget: &OutputBudget) -> FormatError {
 fn format_impl(node: SyntaxNode, options: Options, context: Context) -> String {
     assert!(node.kind() == ROOT);
     let mut formatted = format_root(node, &options, &context);
+
+    // Every piece held back for its group has been written, unless the budget
+    // stopped the formatter on the way.
+    debug_assert!(
+        context.budget.exceeded() || context.budget.held.get() == 0,
+        "held bytes left after formatting: {}",
+        context.budget.held.get()
+    );
 
     if formatted.ends_with("\r\n") {
         formatted.truncate(formatted.len() - 2);
@@ -557,6 +648,10 @@ fn format_root(node: SyntaxNode, options: &Options, context: &Context) -> String
     ) -> bool {
         let were_comments = !comments.is_empty();
 
+        context
+            .budget
+            .release(comments.iter().map(|comment| trimmed_len(comment)).sum());
+
         for (idx, comment) in comments.drain(0..).enumerate() {
             if !context.budget.admits(formatted.len()) {
                 break;
@@ -573,9 +668,10 @@ fn format_root(node: SyntaxNode, options: &Options, context: &Context) -> String
 
     let mut dangling_newline_count = 0;
     let mut scoped_options = options.clone();
+    let mut formatted_trimmed = TrimmedLen::default();
 
     for c in node.children_with_tokens() {
-        if !context.budget.admits(formatted.trim_end().len()) {
+        if context.budget.is_bounded() && !context.budget.admits(formatted_trimmed.of(&formatted)) {
             break;
         }
 
@@ -656,7 +752,12 @@ fn format_root(node: SyntaxNode, options: &Options, context: &Context) -> String
                         skip_newlines = 0;
                     }
 
-                    entry_group.push(format_entry(node, &scoped_options, &context));
+                    let entry = {
+                        let _written = context.budget.hold_while(formatted.len());
+                        format_entry(node, &scoped_options, &context)
+                    };
+                    context.budget.hold(entry_held_bytes(&entry));
+                    entry_group.push(entry);
                     skip_newlines += 1;
                 }
                 _ => unreachable!(),
@@ -696,6 +797,7 @@ fn format_root(node: SyntaxNode, options: &Options, context: &Context) -> String
                         formatted += scoped_options.newline();
                         skip_newlines = 0;
                     }
+                    context.budget.hold(trimmed_len(token.text()));
                     comment_group.push(token.text().to_string());
                     skip_newlines += 1;
                 }
@@ -783,18 +885,24 @@ fn add_entries(
                     let mut context = context.clone();
                     context.force_multiline = true;
 
+                    // The reformatted value replaces the entry's own in what the group holds.
+                    context.budget.release(entry_held_bytes(entry));
+
                     // too long, reformat the value of the entry
-                    let value = format_value(
-                        entry
-                            .syntax
-                            .as_node()
-                            .unwrap()
-                            .children()
-                            .find(|n| n.kind() == VALUE)
-                            .unwrap(),
-                        options,
-                        &context,
-                    );
+                    let value = {
+                        let _written = context.budget.hold_while(formatted.len());
+                        format_value(
+                            entry
+                                .syntax
+                                .as_node()
+                                .unwrap()
+                                .children()
+                                .find(|n| n.kind() == VALUE)
+                                .unwrap(),
+                            options,
+                            &context,
+                        )
+                    };
 
                     entry.value.clear();
 
@@ -806,11 +914,17 @@ fn add_entries(
                     }
 
                     value.write_to(&mut entry.value, options);
+                    context.budget.hold(entry_held_bytes(entry));
                     break;
                 }
             }
         }
     }
+
+    // The group is written now, so its entries count as the rows written.
+    context
+        .budget
+        .release(entry_group.iter().map(entry_held_bytes).sum());
 
     let mut comment_count = 0;
     // Transform the entries into generic rows that can be aligned.
@@ -871,7 +985,10 @@ fn format_entry(node: SyntaxNode, options: &Options, context: &Context) -> Forma
                     format_key(n, &mut key, options, context);
                 }
                 VALUE => {
-                    let val = format_value(n, options, context);
+                    let val = {
+                        let _written = context.budget.hold_while(key.len());
+                        format_value(n, options, context)
+                    };
                     let c = val.trailing_comment();
 
                     if c.is_some() {
@@ -1018,7 +1135,10 @@ fn format_inline_table(
                     n
                 };
 
-                let entry = format_entry(child, options, context);
+                let entry = {
+                    let _written = context.budget.hold_while(formatted.len());
+                    format_entry(child, options, context)
+                };
                 debug_assert!(entry.comment.is_none());
                 entry.write_to(&mut formatted, options);
 
@@ -1092,6 +1212,11 @@ fn format_array(node: SyntaxNode, options: &Options, context: &Context) -> impl 
                       context: &Context|
      -> bool {
         let were_values = !value_group.is_empty();
+
+        // The group is written now, so its values count as the rows written.
+        context
+            .budget
+            .release(value_group.iter().map(value_held_bytes).sum());
 
         if options.reorder_arrays {
             value_group.sort_unstable_by(|x, y| x.0.cmp(&y.0));
@@ -1171,7 +1296,10 @@ fn format_array(node: SyntaxNode, options: &Options, context: &Context) -> impl 
                         formatted += options.newline();
                     }
 
-                    let val = format_value(n, options, &inner_context);
+                    let val = {
+                        let _written = context.budget.hold_while(formatted.len());
+                        format_value(n, options, &inner_context)
+                    };
                     let mut val_string = String::new();
 
                     val.write_to(&mut val_string, options);
@@ -1180,7 +1308,9 @@ fn format_array(node: SyntaxNode, options: &Options, context: &Context) -> impl 
                         node_index < node_count - 1 || (multiline && options.array_trailing_comma);
                     commas_group.push(has_comma);
 
-                    value_group.push((val_string, val.trailing_comment()));
+                    let value = (val_string, val.trailing_comment());
+                    context.budget.hold(value_held_bytes(&value));
+                    value_group.push(value);
                     skip_newlines += 1;
 
                     node_index += 1;
@@ -1257,7 +1387,10 @@ fn format_array(node: SyntaxNode, options: &Options, context: &Context) -> impl 
 
                     if !newline_before && !value_group.is_empty() {
                         // It's actually trailing comment, so we add it to the last value.
-                        value_group.last_mut().unwrap().1 = Some(t.text().to_string());
+                        let last = value_group.last_mut().unwrap();
+                        context.budget.release(value_held_bytes(last));
+                        last.1 = Some(t.text().to_string());
+                        context.budget.hold(value_held_bytes(last));
                         continue;
                     }
 
@@ -1420,7 +1553,9 @@ where
                 out += separator;
             }
 
-            if !budget.admits(base_len + out.len() + item.as_ref().len()) {
+            // An item's trailing whitespace is left out: on the document's
+            // last line it is trimmed.
+            if !budget.admits(base_len + out.len() + trimmed_len(item.as_ref())) {
                 return out;
             }
 
@@ -1468,4 +1603,31 @@ fn dangling_newlines(t: SyntaxToken) -> Option<usize> {
     }
 
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TrimmedLen;
+
+    #[test]
+    fn trimmed_len_follows_a_growing_string() {
+        let mut trimmed = TrimmedLen::default();
+        let mut text = String::from("# note");
+        assert_eq!(trimmed.of(&text), 6);
+        text += "    ";
+        assert_eq!(trimmed.of(&text), 6, "trailing spaces are left out");
+        text += "\n\n";
+        assert_eq!(trimmed.of(&text), 6, "so are trailing newlines");
+        text += "a = 1";
+        assert_eq!(trimmed.of(&text), text.len());
+        text += " ";
+        assert_eq!(trimmed.of(&text), text.len() - 1);
+    }
+
+    #[test]
+    fn trimmed_len_starts_over_on_a_shorter_string() {
+        let mut trimmed = TrimmedLen::default();
+        assert_eq!(trimmed.of("abc  "), 3);
+        assert_eq!(trimmed.of("a "), 1);
+    }
 }
