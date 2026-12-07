@@ -1,5 +1,11 @@
 # Pipelex IDE Extension and `plxt` CLI Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **Bundled MTHDS schema follows pipelex v0.132.0, which holds a `PipeExtract`'s `page_views_dpi` to at least 1 (Breaking)**: `plxt`, the editor, `pipelex-tools-py` and `@pipelex/tools-wasm` now flag a `PipeExtract` whose `page_views_dpi` is `0` or below, as MTHDS 11.0.0 and pipelex refuse it, where they accepted any integer. Leave the key out to get the default resolution. Nothing else changes, so a bundle that linted before and sets no such value still lints.
+
 ## [0.24.5] - 2026-12-06
 
 ### Changed

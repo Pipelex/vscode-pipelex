@@ -2204,4 +2204,53 @@ template_file = "letter.docx"
             "a non-string template_role should be refused at its key — got: {locations:?}",
         );
     }
+
+    /// A `PipeExtract`'s `page_views_dpi` is an integer of at least 1, as MTHDS 11.0.0 states
+    /// and pipelex v0.132.0's schema declares: a positive resolution validates, and `0` is
+    /// refused at the key. A copy of the schema older than that release accepted any integer.
+    #[tokio::test]
+    async fn mthds_extract_page_views_dpi_is_at_least_one() {
+        let env = MockEnv {
+            files: std::collections::HashMap::new(),
+        };
+        let schemas = super::Schemas::new(env, None);
+        let schema_url: Url = super::builtins::MTHDS_SCHEMA_URL.parse().unwrap();
+        schemas
+            .add_schema(&schema_url, super::builtins::mthds_schema())
+            .await;
+
+        let valid = r#"
+domain = "reading"
+
+[pipe.read_pages]
+type           = "PipeExtract"
+description    = "Read the pages of the document with a view of each"
+inputs         = { document = "Document" }
+output         = "Page[]"
+page_views     = true
+page_views_dpi = 150
+"#;
+        let dom = taplo::parser::parse(valid).into_dom();
+        let errors = schemas.validate_root(&schema_url, &dom).await.unwrap();
+        let messages: Vec<String> = errors
+            .iter()
+            .map(super::NodeValidationError::display_message)
+            .collect();
+        assert!(
+            messages.is_empty(),
+            "a PipeExtract with page_views_dpi = 150 should validate — got: {messages:?}",
+        );
+
+        let zero = valid.replace("page_views_dpi = 150", "page_views_dpi = 0");
+        let dom = taplo::parser::parse(&zero).into_dom();
+        let errors = schemas.validate_root(&schema_url, &dom).await.unwrap();
+        let locations: Vec<Option<String>> = errors
+            .iter()
+            .map(super::NodeValidationError::instance_location)
+            .collect();
+        assert!(
+            locations.contains(&Some("pipe.read_pages.page_views_dpi".to_string())),
+            "page_views_dpi = 0 should be refused at its key — got: {locations:?}",
+        );
+    }
 }
