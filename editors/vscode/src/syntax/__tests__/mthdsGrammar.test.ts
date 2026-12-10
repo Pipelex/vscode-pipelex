@@ -309,6 +309,62 @@ describe('MTHDS TextMate grammar — concept-value entry patterns (inputs etc.)'
     expect(concept.length).toBe(0);
   });
 
+  it('does NOT apply concept coloring to a one-word activity = "Summarizing"', () => {
+    const line = 'activity = "Summarizing"';
+
+    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
+    expect(concept.length).toBe(0);
+  });
+
+  it('does NOT apply concept coloring to a one-word action = "Summarize"', () => {
+    const line = 'action = "Summarize"';
+
+    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
+    expect(concept.length).toBe(0);
+  });
+
+  it('paints action as a property name', () => {
+    const line = 'action = "Read the NDA"';
+
+    const key = findTokensByScope(line, 'support.type.property-name.mthds');
+    expect(key.map((t) => t.text)).toEqual(['action']);
+  });
+
+  it('still applies concept coloring to an input slot named action', () => {
+    const line = 'inputs = { action = "Text" }';
+
+    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
+    expect(concept.map((t) => t.text)).toEqual(['Text']);
+  });
+
+  it('paints a pipe hints table as keys and strings, never as concepts', () => {
+    const line = 'hints = { stage = "intake", task = "extraction", focus = "key", stakes = "high" }';
+
+    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
+    expect(concept.length).toBe(0);
+
+    const keys = findTokensByScope(line, 'support.type.property-name.mthds');
+    expect(keys.map((t) => t.text)).toEqual(['hints', 'stage', 'task', 'focus', 'stakes']);
+  });
+
+  it('paints file_formats as a key with an array of strings, never as concepts', () => {
+    const line = 'file_formats = ["xlsx", "csv"]';
+
+    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
+    expect(concept.length).toBe(0);
+
+    const keys = findTokensByScope(line, 'support.type.property-name.mthds');
+    expect(keys.map((t) => t.text)).toEqual(['file_formats']);
+  });
+
+  it('colours the concept of an expanded slot that carries file_formats and hints', () => {
+    const line =
+      'inputs = { cvs = { concept = "Document[]", file_formats = ["pdf", "docx"], hints = { intent = "webpage" } } }';
+
+    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
+    expect(concept.map((t) => t.text)).toEqual(['Document']);
+  });
+
   it('does NOT apply concept coloring to a PipeSpeechGen voice = "Kore"', () => {
     const line = 'voice = "Kore"';
 

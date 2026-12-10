@@ -6,6 +6,10 @@
 
 - **Bundled MTHDS schema follows pipelex v0.132.0, which holds a `PipeExtract`'s `page_views_dpi` to at least 1 (Breaking)**: `plxt`, the editor, `pipelex-tools-py` and `@pipelex/tools-wasm` now flag a `PipeExtract` whose `page_views_dpi` is `0` or below, as MTHDS 11.0.0 and pipelex refuse it, where they accepted any integer. Leave the key out to get the default resolution. Nothing else changes, so a bundle that linted before and sets no such value still lints.
 
+### Fixed
+
+- **The editor no longer paints a one-word `action` as a concept**: the pipe `action` that MTHDS 11.2.0 adds, such as `action = "Summarize"`, is coloured as a plain string, as `activity` already is. A pipe's `hints` table and the `file_formats` of a concept, a field or an input slot, also new in 11.2.0, are coloured as keys and strings, and an input slot that carries them keeps its concept coloured.
+
 ## [0.24.5] - 2026-12-06
 
 ### Changed
