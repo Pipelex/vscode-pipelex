@@ -1,3 +1,5 @@
+import { PIPE_INPUTS_KEY_PATH } from "./pipeInputsHeader";
+
 const BARE_KEY = `(?:[A-Za-z0-9_+-]+)`;
 const QUOTED_KEY = `(?:"[^"]+")|(?:'[^']+')`;
 const ANY_KEY = `(?:${BARE_KEY})|${QUOTED_KEY}`;
@@ -292,21 +294,25 @@ const inputsEntry = {
 };
 
 // 11c. [pipe.x.inputs] (a pipe's input slots, section form)
-// The same slots as 11b, declared one per line under their own table header. The
-// region runs from the header to the next line opening a table header, `[` or `[[`,
-// and inside it a line's leading `slot = "Concept"` is always a concept, whatever
-// the slot is called. An expanded slot's inline table falls through to
-// #entryBegin and #value, so the exclusions apply again below the slot level.
-// The semantic-token provider colours the same slots (semanticTokenProvider.ts,
-// INPUTS_TABLE_HEADER), and the header pattern matches the one it uses.
+// The same slots as 11b, declared one per line under their own table header,
+// written as TOML allows it (pipeInputsHeader.ts). Inside the region a line's
+// leading `slot = "Concept"` is always a concept, whatever the slot is called. An
+// expanded slot's inline table falls through to #entryBegin and #value, so the
+// exclusions apply again below the slot level.
+// The region closes before the next line that opens a table header, `[` or `[[`,
+// and before a line of three or more `+` or `~`, the fence that closes MTHDS
+// frontmatter in Markdown (mthds.frontmatter.tmLanguage.json): the wrapper's
+// begin/end rule cannot end while this region is open inside it.
+// The semantic-token provider colours the same slots under the same header
+// (semanticTokenProvider.ts, INPUTS_TABLE_HEADER).
 const sectionSlotConceptEntry = {
   ...inputSlotConceptEntry,
   match: `^${inputSlotConceptEntry.match}`,
 };
 export const pipeInputsSection = {
   name: "meta.table.pipe-inputs.mthds",
-  begin: `^\\s*(\\[)(pipe\\.[a-z][a-z0-9_]*\\.inputs)(\\])`,
-  end: `(?=^\\s*\\[)`,
+  begin: `^\\s*(\\[)(${PIPE_INPUTS_KEY_PATH})(\\])`,
+  end: `(?=^\\s*(?:\\[|[+~]{3,}\\s*$))`,
   beginCaptures: {
     1: { name: "punctuation.definition.table.mthds" },
     2: {

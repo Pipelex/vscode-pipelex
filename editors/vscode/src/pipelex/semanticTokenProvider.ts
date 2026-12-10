@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { PIPE_INPUTS_KEY_PATH } from '../syntax/mthds/pipeInputsHeader';
 
 // Token type indices — must match the order in the legend array
 const TOKEN_TYPES = {
@@ -31,12 +32,14 @@ const INPUTS_BLOCK_START = /^(\s*inputs\s*=\s*\{)/;
 const TABLE_HEADER_LINE = /^\s*\[/;
 
 /**
- * The header of a pipe's inputs written as a standard table, `[pipe.<name>.inputs]`.
+ * The header of a pipe's inputs written as a standard table, `[pipe.<name>.inputs]`,
+ * with the whitespace and quoting TOML allows (`[pipe . x . inputs ]`, `[pipe."x".inputs]`).
  * Every key directly under it is an input slot, exactly as directly inside an
  * `inputs = { … }` block, so its lines are scanned the same way until the next header.
- * A deeper header such as `[pipe.<name>.inputs.<slot>]` does not match.
+ * A deeper header such as `[pipe.<name>.inputs.<slot>]` does not match. The key path
+ * is shared with the grammar's `pipeInputsSection` (syntax/mthds/pipeInputsHeader.ts).
  */
-const INPUTS_TABLE_HEADER = /^\s*\[pipe\.[a-z][a-z0-9_]*\.inputs\]/;
+const INPUTS_TABLE_HEADER = new RegExp(`^\\s*\\[${PIPE_INPUTS_KEY_PATH}\\]`);
 
 /** A bare key, anchored — the slot names and schema keys inside an inputs block. */
 const IDENTIFIER = /[A-Za-z0-9_-]+/y;

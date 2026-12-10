@@ -308,6 +308,23 @@ describe('MTHDS TextMate grammar — input slots', () => {
       ].join('\n'),
       ['VoiceSample', 'Text'],
     ],
+    ...[
+      '[pipe.x.inputs ]',
+      '[ pipe.x.inputs ]',
+      '[pipe . x . inputs]',
+      '[pipe.x.inputs] # the slots',
+      '[pipe."x".inputs]',
+      "['pipe'.x.\"inputs\"]",
+    ].map((header): [string, string, string[]] => [
+      `a slot named action under the header ${header}`,
+      [header, 'action = "Text"'].join('\n'),
+      ['Text'],
+    ]),
+    [
+      'no slot under a slot\'s own sub-table, [pipe.x.inputs.notes]',
+      ['[pipe.x.inputs.notes]', 'action = "Text"'].join('\n'),
+      [],
+    ],
   ])('colours %s', (_label, text, expected) => {
     const concepts = findTokensByScopeInLines(text, 'entity.name.type.concept.mthds');
     expect(concepts.map((t) => t.text)).toEqual(expected);
@@ -349,4 +366,57 @@ describe('MTHDS TextMate grammar — model reference patterns', () => {
       expect(modelParts(`model = "${reference}"`)).toEqual({ prefix: [], name: [reference] });
     },
   );
+});
+
+describe('MTHDS TextMate grammar — inside Markdown frontmatter', () => {
+  // The frontmatter wrapper embeds source.mthds between `+++` lines with a begin/end
+  // rule, and a begin/end rule cannot end while a region it contains is open, so
+  // every MTHDS region that spans lines must close before a `+++` line.
+  const FRONTMATTER_PATH = path.resolve(__dirname, '../../../mthds.frontmatter.tmLanguage.json');
+  let markdown: vsctm.IGrammar;
+
+  beforeAll(async () => {
+    const frontmatterRegistry = new vsctm.Registry({
+      onigLib: Promise.resolve({
+        createOnigScanner: (patterns: string[]) => new oniguruma.OnigScanner(patterns),
+        createOnigString: (s: string) => new oniguruma.OnigString(s),
+      }),
+      loadGrammar: async (scopeName: string) => {
+        if (scopeName === 'text.html.markdown') {
+          // A stand-in for VS Code's Markdown grammar: only the injection matters here.
+          return vsctm.parseRawGrammar(
+            JSON.stringify({ scopeName: 'text.html.markdown', patterns: [] }),
+            'markdown.json',
+          );
+        }
+        if (scopeName === 'markdown.mthds.frontmatter.codeblock') {
+          return vsctm.parseRawGrammar(fs.readFileSync(FRONTMATTER_PATH, 'utf-8'), FRONTMATTER_PATH);
+        }
+        if (scopeName === 'source.mthds') {
+          return vsctm.parseRawGrammar(fs.readFileSync(GRAMMAR_PATH, 'utf-8'), GRAMMAR_PATH);
+        }
+        return null;
+      },
+      getInjections: (scopeName: string) =>
+        scopeName === 'text.html.markdown' ? ['markdown.mthds.frontmatter.codeblock'] : undefined,
+    });
+    const g = await frontmatterRegistry.loadGrammar('text.html.markdown');
+    if (!g) throw new Error('Failed to load the Markdown stand-in');
+    markdown = g;
+  });
+
+  it('ends the frontmatter after a [pipe.x.inputs] section that closes it', () => {
+    const lines = ['+++', '[pipe.x.inputs]', 'action = "Text"', '+++', '# A heading', 'voice = "Text"'];
+    let ruleStack = vsctm.INITIAL;
+    const scopesByLine = lines.map((line) => {
+      const result = markdown.tokenizeLine(line, ruleStack);
+      ruleStack = result.ruleStack;
+      return result.tokens.flatMap((t) => t.scopes);
+    });
+
+    expect(scopesByLine[2]).toContain('entity.name.type.concept.mthds');
+    for (const scopes of scopesByLine.slice(4)) {
+      expect(scopes.filter((scope) => scope.endsWith('.mthds') || scope.includes('frontmatter'))).toEqual([]);
+    }
+  });
 });

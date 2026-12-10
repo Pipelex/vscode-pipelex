@@ -907,9 +907,25 @@ describe('Recovery from an unclosed inputs block', () => {
 });
 
 describe('Standard-table inputs', () => {
-  // `[pipe.x.inputs]` declares the same slots as `inputs = { … }`. The grammar never
-  // paints a `voice` or `language` value as a concept, so under this header the
-  // semantic tokens are what colour a slot that happens to carry one of those names.
+  // `[pipe.x.inputs]` declares the same slots as `inputs = { … }`, so under this
+  // header a slot gets its data-variable and concept tokens whatever it is called,
+  // `voice` and `language` included, as in the inline form.
+
+  it.each([
+    '[pipe.speak.inputs ]',
+    '[ pipe.speak.inputs ]',
+    '[pipe . speak . inputs]',
+    '[pipe.speak.inputs] # the slots',
+    '[pipe."speak".inputs]',
+    "['pipe'.speak.\"inputs\"]",
+  ])('reads the header %s as the inputs table', async (header) => {
+    const tokens = await getTokens([header, 'voice = "VoiceSample"']);
+
+    expect(tokens).toEqual([
+      { line: 1, char: 0, length: 5, tokenType: TOKEN.mthdsDataVariable, tokenModifiers: 0 },
+      { line: 1, char: 9, length: 11, tokenType: TOKEN.mthdsConcept, tokenModifiers: 0 },
+    ]);
+  });
 
   it('colors every slot under [pipe.x.inputs], voice and language included', async () => {
     const tokens = await getTokens([

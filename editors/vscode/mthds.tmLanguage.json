@@ -190,8 +190,8 @@
     },
     "pipeInputsSection": {
       "name": "meta.table.pipe-inputs.mthds",
-      "begin": "^\\s*(\\[)(pipe\\.[a-z][a-z0-9_]*\\.inputs)(\\])",
-      "end": "(?=^\\s*\\[)",
+      "begin": "^\\s*(\\[)(\\s*(?:pipe|\"pipe\"|'pipe')\\s*\\.\\s*(?:[a-z][a-z0-9_]*|\"[a-z][a-z0-9_]*\"|'[a-z][a-z0-9_]*')\\s*\\.\\s*(?:inputs|\"inputs\"|'inputs')\\s*)(\\])",
+      "end": "(?=^\\s*(?:\\[|[+~]{3,}\\s*$))",
       "beginCaptures": {
         "1": {
           "name": "punctuation.definition.table.mthds"
