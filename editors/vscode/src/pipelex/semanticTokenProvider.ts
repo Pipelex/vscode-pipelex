@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { HINTS_KEY_PATH } from '../syntax/mthds/hintsHeader';
 import { PIPE_INPUTS_KEY_PATH } from '../syntax/mthds/pipeInputsHeader';
 
 // Token type indices — must match the order in the legend array
@@ -40,6 +41,15 @@ const TABLE_HEADER_LINE = /^\s*\[/;
  * is shared with the grammar's `pipeInputsSection` (syntax/mthds/pipeInputsHeader.ts).
  */
 const INPUTS_TABLE_HEADER = new RegExp(`^\\s*\\[${PIPE_INPUTS_KEY_PATH}\\]`);
+
+/**
+ * The header of a hints table written as a standard table, such as `[pipe.<name>.hints]`
+ * or `[pipe.<name>.inputs.<slot>.hints]`. A hints table maps any key to any string, so
+ * nothing under it is a concept, an `output = "Review"` hint included: its lines are
+ * skipped until the next header. The key path is shared with the grammar's
+ * `hintsSection` (syntax/mthds/hintsHeader.ts).
+ */
+const HINTS_TABLE_HEADER = new RegExp(`^\\s*\\[${HINTS_KEY_PATH}\\]`);
 
 /** A bare key, anchored — the slot names and schema keys inside an inputs block. */
 const IDENTIFIER = /[A-Za-z0-9_-]+/y;
@@ -112,6 +122,8 @@ export class PipelexSemanticTokensProvider implements vscode.DocumentSemanticTok
         // Nesting inside a `[pipe.<name>.inputs]` table: 0 = not in one, 1 = at the level
         // of its slot keys, 2 = inside a slot's inline table, 3+ = inside its hints.
         let inputsTableDepth = 0;
+        // Whether the lines read are those of a `[<owner>.hints]` table.
+        let inHintsTable = false;
 
         for (let lineIndex = 0; lineIndex < lineCount; lineIndex++) {
             const line = document.lineAt(lineIndex).text;
@@ -137,6 +149,10 @@ export class PipelexSemanticTokensProvider implements vscode.DocumentSemanticTok
             if (TABLE_HEADER_LINE.test(line)) {
                 stepsDepth = 0;
                 inputsTableDepth = INPUTS_TABLE_HEADER.test(line) ? 1 : 0;
+                inHintsTable = HINTS_TABLE_HEADER.test(line);
+            } else if (inHintsTable) {
+                // Hint values are plain strings, whatever their key or capitalisation.
+                continue;
             } else if (inputsTableDepth > 0) {
                 // A stray `}` cannot take the scan out of the table; only a header can.
                 inputsTableDepth = Math.max(

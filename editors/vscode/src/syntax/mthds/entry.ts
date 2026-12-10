@@ -1,3 +1,4 @@
+import { HINTS_KEY_PATH } from "./hintsHeader";
 import { PIPE_INPUTS_KEY_PATH } from "./pipeInputsHeader";
 
 const BARE_KEY = `(?:[A-Za-z0-9_+-]+)`;
@@ -258,8 +259,9 @@ const conceptValueEntry = {
 // slot is called, so inside an inputs inline table a slot whose name is one of
 // NON_CONCEPT_KEYS — `inputs = { language = "Text" }`, `inputs = { voice = "VoiceSample" }` —
 // is still painted as the concept it names. A nested table (the expanded slot
-// form, `notes = { concept = "Text", hints = { ... } }`) falls through to
-// #entryBegin and #value, so the exclusions apply again below the slot level.
+// form, `notes = { concept = "Text", hints = { ... } }`) opens expandedSlotEntry,
+// inside which #entryBegin and #value apply, so the exclusions apply again below
+// the slot level and a `hints` table is read as one (11d).
 // The section form, `[pipe.x.inputs]`, gets the same treatment from 11c.
 const inputSlotConceptEntry = {
   name: "meta.entry.concept-value.mthds",
@@ -270,6 +272,29 @@ const inputSlotConceptEntry = {
     + MULTIPLICITY
     + '(")',
   captures: conceptValueEntry.captures,
+};
+// An expanded slot, `<slot> = { … }`, read as a slot whatever it is called: a slot
+// named `hints` keeps its concept, where #entryBegin would take its table for a
+// hints table (11d).
+const expandedSlotEntry = {
+  name: "meta.entry.input-slot.mthds",
+  begin: '\\s*([a-z][a-z0-9_]*)\\s*(=)\\s*(\\{)',
+  end: '(\\})',
+  beginCaptures: {
+    1: { name: "support.type.property-name.mthds" },
+    2: { name: "punctuation.eq.mthds" },
+    3: { name: "punctuation.definition.table.inline.mthds" },
+  },
+  endCaptures: {
+    1: { name: "punctuation.definition.table.inline.mthds" },
+  },
+  contentName: "meta.table.inline.mthds",
+  patterns: [
+    { include: "#comment" },
+    { match: ",", name: "punctuation.separator.table.inline.mthds" },
+    { include: "#entryBegin" },
+    { include: "#value" },
+  ],
 };
 const inputsEntry = {
   name: "meta.entry.inputs.mthds",
@@ -288,6 +313,7 @@ const inputsEntry = {
     { include: "#comment" },
     { match: ",", name: "punctuation.separator.table.inline.mthds" },
     inputSlotConceptEntry,
+    expandedSlotEntry,
     { include: "#entryBegin" },
     { include: "#value" },
   ],
@@ -297,8 +323,8 @@ const inputsEntry = {
 // The same slots as 11b, declared one per line under their own table header,
 // written as TOML allows it (pipeInputsHeader.ts). Inside the region a line's
 // leading `slot = "Concept"` is always a concept, whatever the slot is called. An
-// expanded slot's inline table falls through to #entryBegin and #value, so the
-// exclusions apply again below the slot level.
+// expanded slot's inline table opens expandedSlotEntry, so the exclusions apply
+// again below the slot level.
 // The region closes before the next line that opens a table header, `[` or `[[`,
 // and before a line of three or more `+` or `~`, the fence that closes MTHDS
 // frontmatter in Markdown (mthds.frontmatter.tmLanguage.json): the wrapper's
@@ -308,6 +334,10 @@ const inputsEntry = {
 const sectionSlotConceptEntry = {
   ...inputSlotConceptEntry,
   match: `^${inputSlotConceptEntry.match}`,
+};
+const sectionExpandedSlotEntry = {
+  ...expandedSlotEntry,
+  begin: `^${expandedSlotEntry.begin}`,
 };
 export const pipeInputsSection = {
   name: "meta.table.pipe-inputs.mthds",
@@ -324,8 +354,10 @@ export const pipeInputsSection = {
     3: { name: "punctuation.definition.table.mthds" },
   },
   patterns: [
+    { include: "#commentDirective" },
     { include: "#comment" },
     sectionSlotConceptEntry,
+    sectionExpandedSlotEntry,
     { include: "#entryBegin" },
     { include: "#value" },
   ],
@@ -354,6 +386,45 @@ const genericEntry = {
   },
 };
 
+// 11d. hints = { key = "value", ... } and [<owner>.hints] (presentation hints)
+// The hints of a pipe, a concept, a structure field or an input slot map any key to
+// any string, so a value is never a concept, even a capitalised one such as
+// `stage = "Review"`. Inside a hints table a key is painted as a key and a value as
+// a plain string: neither conceptValueEntry nor any other value-reading entry
+// applies there. The inline form is hintsEntry; the section form, under a header
+// whose last segment is `hints` (hintsHeader.ts), is hintsSection, a region that
+// ends as pipeInputsSection does. The inline form's key may be dotted, as in
+// `notes.hints = { … }`. A dotted key into the table, such as
+// `hints.stage = "Review"`, needs neither: genericEntry already takes it whole.
+const hintsTablePatterns = [
+  { include: "#comment" },
+  { match: ",", name: "punctuation.separator.table.inline.mthds" },
+  genericEntry,
+  { include: "#value" },
+];
+const hintsEntry = {
+  name: "meta.entry.hints.mthds",
+  begin: `\\s*((?:(?:${ANY_KEY})\\s*\\.\\s*)*hints)\\s*(=)\\s*(\\{)`,
+  end: '(\\})',
+  beginCaptures: {
+    1: genericEntry.captures[1],
+    2: { name: "punctuation.eq.mthds" },
+    3: { name: "punctuation.definition.table.inline.mthds" },
+  },
+  endCaptures: {
+    1: { name: "punctuation.definition.table.inline.mthds" },
+  },
+  contentName: "meta.table.inline.mthds",
+  patterns: hintsTablePatterns,
+};
+export const hintsSection = {
+  name: "meta.table.hints.mthds",
+  begin: `^\\s*(\\[)(${HINTS_KEY_PATH})(\\])`,
+  end: `(?=^\\s*(?:\\[|[+~]{3,}\\s*$))`,
+  beginCaptures: pipeInputsSection.beginCaptures,
+  patterns: [{ include: "#commentDirective" }, ...hintsTablePatterns],
+};
+
 // Order matters — first match wins.
 // Pipe ref entries must come before pipeEntry: they match the full
 // `pipe = "value"` (more specific), while pipeEntry only matches `pipe =`.
@@ -372,6 +443,7 @@ export const entryBegin = {
     promptBlock,
     promptLine,
     inputsEntry,
+    hintsEntry,
     conceptValueEntry,
     genericEntry,
   ],

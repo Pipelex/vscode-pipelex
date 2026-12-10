@@ -8,7 +8,7 @@
 
 ### Fixed
 
-- **The editor no longer paints a one-word `action` as a concept**: the pipe `action` that MTHDS 11.2.0 adds, such as `action = "Summarize"`, is coloured as a plain string, as `activity` already is. A pipe's `hints` table and the `file_formats` of a concept, a field or an input slot, also new in 11.2.0, are coloured as keys and strings, and an input slot that carries them keeps its concept coloured.
+- **The editor no longer paints a one-word `action` as a concept**: the pipe `action` that MTHDS 11.2.0 adds, such as `action = "Summarize"`, is coloured as a plain string, as `activity` already is. The `hints` of a pipe, a concept, a structure field or an input slot, also new in 11.2.0, are coloured as keys and plain strings, a capitalised value such as `stage = "Review"` included, whether written inline as `hints = { … }` or as a section such as `[pipe.x.hints]`, where a capitalised hint value was coloured as a concept. The `file_formats` of a concept, a field or an input slot are coloured as a key and strings, and an input slot that carries hints or formats keeps its concept coloured.
 - **A slot under a `[pipe.x.inputs]` section keeps its concept colour whatever it is called**: with semantic tokens off, a slot named like a key that never holds a concept elsewhere, such as `action = "Text"`, `voice = "VoiceSample"` or `description = "Text"` under `[pipe.speak.inputs]`, was coloured as a plain string, where the same slot in `inputs = { … }` was coloured as a concept. The grammar now colours both forms alike, and both it and the semantic tokens read the header however TOML lets it be spaced or quoted, such as `[pipe . speak . inputs ]` or `[pipe."speak".inputs]`, which the semantic tokens did not recognise.
 
 ## [0.24.5] - 2026-12-06

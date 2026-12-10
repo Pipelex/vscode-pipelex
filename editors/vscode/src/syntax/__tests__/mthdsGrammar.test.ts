@@ -330,12 +330,89 @@ describe('MTHDS TextMate grammar — input slots', () => {
     expect(concepts.map((t) => t.text)).toEqual(expected);
   });
 
+  it('paints a #: directive under a [pipe.x.inputs] section as a directive', () => {
+    const text = ['[pipe.x.inputs]', '#: a directive', 'notes = "Text"'].join('\n');
+    const directives = findTokensByScopeInLines(text, 'meta.preprocessor.mthds');
+    expect(directives.map((t) => t.text).join('')).toBe('#: a directive');
+  });
+
   it('paints a [pipe.x.inputs] section header as a table header', () => {
     const tokens = findTokensByScopeInLines('[pipe.speak.inputs]', 'support.type.property-name.table.mthds');
     expect(tokens.map((t) => t.text)).toEqual(['pipe', 'speak', 'inputs']);
 
     const brackets = findTokensByScopeInLines('[pipe.speak.inputs]', 'punctuation.definition.table.mthds');
     expect(brackets.map((t) => t.text)).toEqual(['[', ']']);
+  });
+});
+
+describe('MTHDS TextMate grammar — hints tables', () => {
+  // A hints table maps any key to any string, so a capitalised value is a plain
+  // string, never a concept, in the inline form and in the section form alike.
+  it.each([
+    ['a pipe\'s inline hints', ['[pipe.x]', 'hints = { stage = "Review", tone = "Formal" }'], []],
+    // The header [concept.Report] declares the concept, so its two segments are coloured.
+    ['a concept\'s inline hints', ['[concept.Report]', 'hints = { stage = "Review" }'], ['concept', 'Report']],
+    [
+      'a structure field\'s inline hints',
+      ['[concept.Report.structure]', 'summary = { type = "text", hints = { stage = "Review" } }'],
+      [],
+    ],
+    [
+      'a slot\'s inline hints, but not its concept',
+      ['[pipe.x]', 'inputs = { notes = { concept = "Text", hints = { stage = "Review" } } }'],
+      ['Text'],
+    ],
+    [
+      'a slot\'s inline hints under a [pipe.x.inputs] section, but not its concept',
+      ['[pipe.x.inputs]', 'notes = { concept = "Text", hints = { stage = "Review" } }'],
+      ['Text'],
+    ],
+    ['hints under a dotted key', ['[pipe.x]', 'inputs.notes.hints = { stage = "Review" }'], []],
+    ['a hint keyed like a concept field', ['[pipe.x]', 'hints = { output = "Review", refines = "Draft" }'], []],
+    ...[
+      '[pipe.x.hints]',
+      '[ pipe . x . hints ]',
+      '[pipe."x".hints]',
+      '[concept.Report.hints]',
+      '[concept.Report.structure.summary.hints]',
+      '[pipe.x.inputs.notes.hints]',
+    ].map((header): [string, string[], string[]] => [
+      `the section ${header}`,
+      [header, 'stage = "Review"', 'output = "Review"', '#: a directive'],
+      [],
+    ]),
+    [
+      'again after a hints section ends',
+      ['[pipe.x.hints]', 'stage = "Review"', '[pipe.y]', 'output = "Report"'],
+      ['Report'],
+    ],
+    [
+      'a structure field called hints',
+      ['[concept.Report.structure.hints]', 'type = "concept"', 'concept_ref = "Draft"'],
+      ['Draft'],
+    ],
+    ['an expanded input slot called hints', ['[pipe.x]', 'inputs = { hints = { concept = "Text" } }'], ['Text']],
+    ['an expanded input slot called hints under a [pipe.x.inputs] section', ['[pipe.x.inputs]', 'hints = { concept = "Text" }'], ['Text']],
+  ])('colours no hint value as a concept in %s', (_label, lines, expected) => {
+    const concepts = findTokensByScopeInLines(lines.join('\n'), 'entity.name.type.concept.mthds');
+    expect(concepts.map((t) => t.text)).toEqual(expected);
+  });
+
+  it('paints a hint\'s key as a key and its value as a string', () => {
+    const text = ['[pipe.x.hints]', 'stage = "Review"'].join('\n');
+    expect(findTokensByScopeInLines(text, 'support.type.property-name.mthds').map((t) => t.text)).toEqual(['stage']);
+    expect(findTokensByScopeInLines(text, 'string.quoted').map((t) => t.text)).toContain('Review');
+  });
+
+  it('paints a #: directive under a hints section as a directive', () => {
+    const text = ['[pipe.x.hints]', '#: a directive'].join('\n');
+    const directives = findTokensByScopeInLines(text, 'meta.preprocessor.mthds');
+    expect(directives.map((t) => t.text).join('')).toBe('#: a directive');
+  });
+
+  it('paints a hints section header as a table header', () => {
+    const tokens = findTokensByScopeInLines('[pipe.x.hints]', 'support.type.property-name.table.mthds');
+    expect(tokens.map((t) => t.text)).toEqual(['pipe', 'x', 'hints']);
   });
 });
 
