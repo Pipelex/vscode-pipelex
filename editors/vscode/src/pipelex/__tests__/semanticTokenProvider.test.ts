@@ -907,9 +907,25 @@ describe('Recovery from an unclosed inputs block', () => {
 });
 
 describe('Standard-table inputs', () => {
-  // `[pipe.x.inputs]` declares the same slots as `inputs = { … }`. The grammar never
-  // paints a `voice` or `language` value as a concept, so under this header the
-  // semantic tokens are what colour a slot that happens to carry one of those names.
+  // `[pipe.x.inputs]` declares the same slots as `inputs = { … }`, so under this
+  // header a slot gets its data-variable and concept tokens whatever it is called,
+  // `voice` and `language` included, as in the inline form.
+
+  it.each([
+    '[pipe.speak.inputs ]',
+    '[ pipe.speak.inputs ]',
+    '[pipe . speak . inputs]',
+    '[pipe.speak.inputs] # the slots',
+    '[pipe."speak".inputs]',
+    "['pipe'.speak.\"inputs\"]",
+  ])('reads the header %s as the inputs table', async (header) => {
+    const tokens = await getTokens([header, 'voice = "VoiceSample"']);
+
+    expect(tokens).toEqual([
+      { line: 1, char: 0, length: 5, tokenType: TOKEN.mthdsDataVariable, tokenModifiers: 0 },
+      { line: 1, char: 9, length: 11, tokenType: TOKEN.mthdsConcept, tokenModifiers: 0 },
+    ]);
+  });
 
   it('colors every slot under [pipe.x.inputs], voice and language included', async () => {
     const tokens = await getTokens([
@@ -950,6 +966,56 @@ describe('Standard-table inputs', () => {
   it('does not treat a slot\'s own sub-table as the inputs table', async () => {
     const tokens = await getTokens(['[pipe.speak.inputs.notes]', 'voice = "Kore"']);
     expect(tokens).toEqual([]);
+  });
+});
+
+describe('Hints tables', () => {
+  // A hints table maps any key to any string, so a capitalised value is no concept,
+  // even under a key that holds one elsewhere, such as `output`.
+
+  it.each([
+    '[pipe.review.hints]',
+    '[ pipe . review . hints ]',
+    '[pipe."review".hints]',
+    '[concept.Report.hints]',
+    '[concept.Report.structure.summary.hints]',
+    '[pipe.review.inputs.notes.hints]',
+  ])('colors nothing under the header %s', async (header) => {
+    const tokens = await getTokens([header, 'stage = "Review"', 'output = "Review"', 'refines = "Draft"']);
+    expect(tokens).toEqual([]);
+  });
+
+  it('colors again after the hints table ends', async () => {
+    const tokens = await getTokens(['[pipe.review.hints]', 'output = "Review"', '[pipe.other]', 'output = "Report"']);
+
+    expect(tokens).toEqual([
+      { line: 2, char: 1, length: 4, tokenType: TOKEN.mthdsPipeSection, tokenModifiers: DECLARATION_FLAG },
+      { line: 2, char: 6, length: 5, tokenType: TOKEN.mthdsPipeName, tokenModifiers: DECLARATION_FLAG },
+      { line: 3, char: 10, length: 6, tokenType: TOKEN.mthdsConcept, tokenModifiers: 0 },
+    ]);
+  });
+
+  it('keeps an input slot called hints a slot', async () => {
+    const tokens = await getTokens(['[pipe.y.inputs]', 'hints = "Text"']);
+
+    expect(tokens).toEqual([
+      { line: 1, char: 0, length: 5, tokenType: TOKEN.mthdsDataVariable, tokenModifiers: 0 },
+      { line: 1, char: 9, length: 4, tokenType: TOKEN.mthdsConcept, tokenModifiers: 0 },
+    ]);
+    const inline = await getTokens(['inputs = { hints = { concept = "Text" } }']);
+    expect(inline).toEqual([
+      { line: 0, char: 11, length: 5, tokenType: TOKEN.mthdsDataVariable, tokenModifiers: 0 },
+      { line: 0, char: 32, length: 4, tokenType: TOKEN.mthdsConcept, tokenModifiers: 0 },
+    ]);
+  });
+
+  it('colors nothing in a slot\'s inline hints, capitalised values included', async () => {
+    const tokens = await getTokens(['inputs = { notes = { concept = "Text", hints = { stage = "Review", concept = "Draft" } } }']);
+
+    expect(tokens).toEqual([
+      { line: 0, char: 11, length: 5, tokenType: TOKEN.mthdsDataVariable, tokenModifiers: 0 },
+      { line: 0, char: 32, length: 4, tokenType: TOKEN.mthdsConcept, tokenModifiers: 0 },
+    ]);
   });
 });
 

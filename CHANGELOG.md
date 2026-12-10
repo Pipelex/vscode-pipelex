@@ -1,5 +1,17 @@
 # Pipelex IDE Extension and `plxt` CLI Changelog
 
+## [0.25.0] - 2026-12-10
+
+### Changed
+
+- **Bundled MTHDS schema and vendored MTHDS Test Corpus follow pipelex v0.134.0, which implements MTHDS 11.2.0 (Breaking)**: `plxt`, the editor, `pipelex-tools-py` and `@pipelex/tools-wasm` now accept a pipe's `action` and `hints` and the `file_formats` of a concept, a structure field and an input slot, which they flagged as unexpected keys, and flag a `PipeExtract` whose `page_views_dpi` is `0` or below, as MTHDS 11.0.0 and pipelex refuse it, where they accepted any integer. Leave that key out to get the default resolution. The schema is the one the pipelex v0.134.0 release generates, copied ahead of its publication on mthds.ai. It encodes none of 11.2.0's cross-field `file_formats` rules, such as a list that widens its base's formats, which pipelex's validation reports. The vendored corpus gains the audio and transcript entries and the 11.2.0 entries, each of which `plxt` must lint clean and format alike in process and through the binary. (plxt 0.16.0, pipelex-tools-py 0.9.0, @pipelex/tools-wasm 0.8.0)
+- **The method graph reads a pipe's `action` and `hints` and the `file_formats` of an input slot**: the extension moves `@pipelex/mthds-ui` from `0.64.0` to `0.69.0`, whose static builder carries them onto the graph's pipe registry, so a bundle stating them opens as a graph with no warning, where an input slot's `file_formats` drew the builder's unknown-input-slot-key warning. The `mthds` range moves from `^0.39.0` to `^0.42.0`, the release `@pipelex/mthds-ui` and its form kernel, `@pipelex/mthds-form` 0.52, depend on, so the extension carries one copy of it beside them.
+
+### Fixed
+
+- **The editor no longer paints a one-word `action` as a concept**: the pipe `action` that MTHDS 11.2.0 adds, such as `action = "Summarize"`, is coloured as a plain string, as `activity` already is. The `hints` of a pipe, a concept, a structure field or an input slot, also new in 11.2.0, are coloured as keys and plain strings, a capitalised value such as `stage = "Review"` included, whether written inline as `hints = { … }` or as a section such as `[pipe.x.hints]`, where a capitalised hint value was coloured as a concept. The `file_formats` of a concept, a field or an input slot are coloured as a key and strings, and an input slot that carries hints or formats keeps its concept coloured.
+- **A slot under a `[pipe.x.inputs]` section keeps its concept colour whatever it is called**: with semantic tokens off, a slot named like a key that never holds a concept elsewhere, such as `action = "Text"`, `voice = "VoiceSample"` or `description = "Text"` under `[pipe.speak.inputs]`, was coloured as a plain string, where the same slot in `inputs = { … }` was coloured as a concept. The grammar now colours both forms alike, and both it and the semantic tokens read the header however TOML lets it be spaced or quoted, such as `[pipe . speak . inputs ]` or `[pipe."speak".inputs]`, which the semantic tokens did not recognise.
+
 ## [0.24.5] - 2026-12-06
 
 ### Changed
