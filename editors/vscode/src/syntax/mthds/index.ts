@@ -21,7 +21,7 @@ import { value, stringEscapes } from "./value";
 import { jinjaTemplateContent, jinjaStatements, jinjaExpressions } from "./jinja";
 import { htmlContent, htmlAttributes } from "./html";
 import { table } from "./table";
-import { entryBegin } from "./entry";
+import { entryBegin, pipeInputsSection } from "./entry";
 
 const syntax = {
   version: "1.0.0",
@@ -38,6 +38,9 @@ const syntax = {
       include: "#comment",
     },
     {
+      include: "#pipeInputsSection",
+    },
+    {
       include: "#table",
     },
     {
@@ -51,6 +54,7 @@ const syntax = {
     comment,
     commentDirective,
     table,
+    pipeInputsSection,
     entryBegin,
     value,
     jinjaTemplateContent,

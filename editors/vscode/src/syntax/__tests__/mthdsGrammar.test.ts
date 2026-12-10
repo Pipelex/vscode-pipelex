@@ -37,6 +37,46 @@ function findTokensByScope(line: string, scope: string) {
     }));
 }
 
+/**
+ * Like {@link findTokensByScope}, over a document of several lines: each line is
+ * tokenized with the rule stack the previous one ended on, so a rule that spans
+ * lines (a `[pipe.x.inputs]` section, a block string) is honoured.
+ */
+function findTokensByScopeInLines(text: string, scope: string) {
+  let ruleStack = vsctm.INITIAL;
+  const found: { text: string; scopes: string[] }[] = [];
+  for (const line of text.split('\n')) {
+    const result = grammar.tokenizeLine(line, ruleStack);
+    ruleStack = result.ruleStack;
+    for (const t of result.tokens) {
+      if (t.scopes.some((s) => s.includes(scope))) {
+        found.push({ text: line.substring(t.startIndex, t.endIndex), scopes: t.scopes });
+      }
+    }
+  }
+  return found;
+}
+
+/**
+ * Hold a line's concept-reference captures to the expected text of each part,
+ * `null` meaning the part is absent from the line.
+ */
+function expectConceptCaptures(
+  line: string,
+  domain: string | null,
+  dot: string | null,
+  concept: string,
+  multiplicity: string | null,
+) {
+  const texts = (scope: string) => findTokensByScope(line, scope).map((t) => t.text);
+  expect(texts('punctuation.separator.namespace.mthds')).toEqual(domain === null ? [] : [domain]);
+  expect(texts('punctuation.separator.dot.mthds')).toEqual(dot === null ? [] : [dot]);
+  expect(texts('entity.name.type.concept.mthds')).toEqual([concept]);
+  expect(texts('punctuation.definition.multiplicity.mthds')).toEqual(
+    multiplicity === null ? [] : [multiplicity],
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Setup — load Oniguruma WASM and create the TextMate registry once.
 // ---------------------------------------------------------------------------
@@ -146,181 +186,41 @@ describe('MTHDS TextMate grammar — pipe ref patterns', () => {
 });
 
 describe('MTHDS TextMate grammar — output/refines concept patterns', () => {
-  it('tokenizes output = "Text" (simple concept)', () => {
-    const line = 'output = "Text"';
-
-    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
-    expect(concept.length).toBe(1);
-    expect(concept[0].text).toBe('Text');
-
-    const domain = findTokensByScope(line, 'punctuation.separator.namespace.mthds');
-    expect(domain.length).toBe(0);
-  });
-
-  it('tokenizes output = "Text[]" (multiplicity)', () => {
-    const line = 'output = "Text[]"';
-
-    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
-    expect(concept.length).toBe(1);
-    expect(concept[0].text).toBe('Text');
-
-    const multiplicity = findTokensByScope(line, 'punctuation.definition.multiplicity.mthds');
-    expect(multiplicity.length).toBe(1);
-    expect(multiplicity[0].text).toBe('[]');
-  });
-
-  it('tokenizes output = "legal.Contract" (domain prefix)', () => {
-    const line = 'output = "legal.Contract"';
-
-    const domain = findTokensByScope(line, 'punctuation.separator.namespace.mthds');
-    expect(domain.length).toBe(1);
-    expect(domain[0].text).toBe('legal');
-
-    const dot = findTokensByScope(line, 'punctuation.separator.dot.mthds');
-    expect(dot.length).toBe(1);
-    expect(dot[0].text).toBe('.');
-
-    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
-    expect(concept.length).toBe(1);
-    expect(concept[0].text).toBe('Contract');
-  });
-
-  it('tokenizes output = "InvoiceDetails[5]" (specific multiplicity)', () => {
-    const line = 'output = "InvoiceDetails[5]"';
-
-    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
-    expect(concept.length).toBe(1);
-    expect(concept[0].text).toBe('InvoiceDetails');
-
-    const multiplicity = findTokensByScope(line, 'punctuation.definition.multiplicity.mthds');
-    expect(multiplicity.length).toBe(1);
-    expect(multiplicity[0].text).toBe('[5]');
-  });
-
-  it('tokenizes output = "legal.Contract[]" (domain + multiplicity)', () => {
-    const line = 'output = "legal.Contract[]"';
-
-    const domain = findTokensByScope(line, 'punctuation.separator.namespace.mthds');
-    expect(domain.length).toBe(1);
-    expect(domain[0].text).toBe('legal');
-
-    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
-    expect(concept.length).toBe(1);
-    expect(concept[0].text).toBe('Contract');
-
-    const multiplicity = findTokensByScope(line, 'punctuation.definition.multiplicity.mthds');
-    expect(multiplicity.length).toBe(1);
-    expect(multiplicity[0].text).toBe('[]');
-  });
-
-  it('tokenizes refines = "images.ImgGenPrompt" (domain prefix)', () => {
-    const line = 'refines = "images.ImgGenPrompt"';
-
-    const domain = findTokensByScope(line, 'punctuation.separator.namespace.mthds');
-    expect(domain.length).toBe(1);
-    expect(domain[0].text).toBe('images');
-
-    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
-    expect(concept.length).toBe(1);
-    expect(concept[0].text).toBe('ImgGenPrompt');
+  it.each([
+    ['output = "Text"', null, null, 'Text', null],
+    ['output = "Text[]"', null, null, 'Text', '[]'],
+    ['output = "legal.Contract"', 'legal', '.', 'Contract', null],
+    ['output = "InvoiceDetails[5]"', null, null, 'InvoiceDetails', '[5]'],
+    ['output = "legal.Contract[]"', 'legal', '.', 'Contract', '[]'],
+    ['refines = "images.ImgGenPrompt"', 'images', '.', 'ImgGenPrompt', null],
+  ])('tokenizes %s', (line, domain, dot, concept, multiplicity) => {
+    expectConceptCaptures(line, domain, dot, concept, multiplicity);
   });
 });
 
 describe('MTHDS TextMate grammar — concept-value entry patterns (inputs etc.)', () => {
-  it('tokenizes bar = "foo.Bar" with domain coloring', () => {
-    const line = 'bar = "foo.Bar"';
-
-    const domain = findTokensByScope(line, 'punctuation.separator.namespace.mthds');
-    expect(domain.length).toBe(1);
-    expect(domain[0].text).toBe('foo');
-
-    const dot = findTokensByScope(line, 'punctuation.separator.dot.mthds');
-    expect(dot.length).toBe(1);
-    expect(dot[0].text).toBe('.');
-
-    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
-    expect(concept.length).toBe(1);
-    expect(concept[0].text).toBe('Bar');
+  it.each([
+    ['bar = "foo.Bar"', 'foo', '.', 'Bar', null],
+    ['names = "Text[]"', null, null, 'Text', '[]'],
+    ['contract = "legal.Contract[]"', 'legal', '.', 'Contract', '[]'],
+  ])('tokenizes %s', (line, domain, dot, concept, multiplicity) => {
+    expectConceptCaptures(line, domain, dot, concept, multiplicity);
   });
 
-  it('tokenizes names = "Text[]" with concept and multiplicity', () => {
-    const line = 'names = "Text[]"';
-
-    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
-    expect(concept.length).toBe(1);
-    expect(concept[0].text).toBe('Text');
-
-    const multiplicity = findTokensByScope(line, 'punctuation.definition.multiplicity.mthds');
-    expect(multiplicity.length).toBe(1);
-    expect(multiplicity[0].text).toBe('[]');
-
-    const domain = findTokensByScope(line, 'punctuation.separator.namespace.mthds');
-    expect(domain.length).toBe(0);
-  });
-
-  it('tokenizes contract = "legal.Contract[]" with all parts', () => {
-    const line = 'contract = "legal.Contract[]"';
-
-    const domain = findTokensByScope(line, 'punctuation.separator.namespace.mthds');
-    expect(domain.length).toBe(1);
-    expect(domain[0].text).toBe('legal');
-
-    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
-    expect(concept.length).toBe(1);
-    expect(concept[0].text).toBe('Contract');
-
-    const multiplicity = findTokensByScope(line, 'punctuation.definition.multiplicity.mthds');
-    expect(multiplicity.length).toBe(1);
-    expect(multiplicity[0].text).toBe('[]');
-  });
-
-  it('does NOT apply concept coloring to description = "SomeText"', () => {
-    const line = 'description = "SomeText"';
-
-    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
-    expect(concept.length).toBe(0);
-  });
-
-  it('does NOT apply concept coloring to prompt = "Analyze"', () => {
-    const line = 'prompt = "Analyze"';
-
-    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
-    expect(concept.length).toBe(0);
-  });
-
-  it('does NOT apply concept coloring to system_prompt = "You"', () => {
-    const line = 'system_prompt = "You"';
-
-    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
-    expect(concept.length).toBe(0);
-  });
-
-  it('does NOT apply concept coloring to name = "MyPipeline"', () => {
-    const line = 'name = "MyPipeline"';
-
-    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
-    expect(concept.length).toBe(0);
-  });
-
-  it('does NOT apply concept coloring to template_role = "Letterhead"', () => {
-    const line = 'template_role = "Letterhead"';
-
-    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
-    expect(concept.length).toBe(0);
-  });
-
-  it('does NOT apply concept coloring to a one-word activity = "Summarizing"', () => {
-    const line = 'activity = "Summarizing"';
-
-    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
-    expect(concept.length).toBe(0);
-  });
-
-  it('does NOT apply concept coloring to a one-word action = "Summarize"', () => {
-    const line = 'action = "Summarize"';
-
-    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
-    expect(concept.length).toBe(0);
+  it.each([
+    ['description', 'description = "SomeText"'],
+    ['prompt', 'prompt = "Analyze"'],
+    ['system_prompt', 'system_prompt = "You"'],
+    ['name', 'name = "MyPipeline"'],
+    ['template_role', 'template_role = "Letterhead"'],
+    ['a one-word activity', 'activity = "Summarizing"'],
+    ['a one-word action', 'action = "Summarize"'],
+    ['a PipeSpeechGen voice', 'voice = "Kore"'],
+    ['a voice in an inline model setting', 'model = { model = "gemini-tts", voice = "Kore" }'],
+    ['a PipeTranscribe language', 'language = "FR"'],
+    ['PipeTranscribe vocabulary entries', 'vocabulary = ["Kore", "Pipelex", "Saint-Malo"]'],
+  ])('does NOT apply concept coloring to %s', (_label, line) => {
+    expect(findTokensByScope(line, 'entity.name.type.concept.mthds')).toEqual([]);
   });
 
   it('paints action as a property name', () => {
@@ -328,13 +228,6 @@ describe('MTHDS TextMate grammar — concept-value entry patterns (inputs etc.)'
 
     const key = findTokensByScope(line, 'support.type.property-name.mthds');
     expect(key.map((t) => t.text)).toEqual(['action']);
-  });
-
-  it('still applies concept coloring to an input slot named action', () => {
-    const line = 'inputs = { action = "Text" }';
-
-    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
-    expect(concept.map((t) => t.text)).toEqual(['Text']);
   });
 
   it('paints a pipe hints table as keys and strings, never as concepts', () => {
@@ -356,62 +249,76 @@ describe('MTHDS TextMate grammar — concept-value entry patterns (inputs etc.)'
     const keys = findTokensByScope(line, 'support.type.property-name.mthds');
     expect(keys.map((t) => t.text)).toEqual(['file_formats']);
   });
+});
 
-  it('colours the concept of an expanded slot that carries file_formats and hints', () => {
-    const line =
-      'inputs = { cvs = { concept = "Document[]", file_formats = ["pdf", "docx"], hints = { intent = "webpage" } } }';
-
-    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
-    expect(concept.map((t) => t.text)).toEqual(['Document']);
+describe('MTHDS TextMate grammar — input slots', () => {
+  // A slot can be called anything, a key that never holds a concept elsewhere
+  // included, in both the inline `inputs = { … }` form and the `[pipe.x.inputs]`
+  // section form. Below the slot level the exclusions apply again.
+  it.each([
+    ['an inline slot named action', 'inputs = { action = "Text" }', ['Text']],
+    ['an inline slot named text', 'inputs = { text = "Text" }', ['Text']],
+    [
+      'inline slots named voice, language and name',
+      'inputs = { language = "Text", voice = "speech.VoiceSample", name = "Text[]" }',
+      ['Text', 'VoiceSample', 'Text'],
+    ],
+    [
+      'the concept of an expanded inline slot, not its description',
+      'inputs = { notes = { concept = "Text", description = "Notes" } }',
+      ['Text'],
+    ],
+    [
+      'the concept of an expanded inline slot that carries file_formats and hints',
+      'inputs = { cvs = { concept = "Document[]", file_formats = ["pdf", "docx"], hints = { intent = "webpage" } } }',
+      ['Document'],
+    ],
+    [
+      'every excluded key used as a slot name in a [pipe.x.inputs] section',
+      [
+        '[pipe.speak.inputs]',
+        'action = "Text"',
+        'activity = "Text"',
+        'description = "Text"',
+        'name = "Text[]"',
+        'voice = "speech.VoiceSample"',
+        'language = "Text"',
+      ].join('\n'),
+      ['Text', 'Text', 'Text', 'Text', 'VoiceSample', 'Text'],
+    ],
+    [
+      'the concept of an expanded slot in a [pipe.x.inputs] section, not its description',
+      ['[pipe.x.inputs]', 'notes = { concept = "Text", description = "Notes" }'].join('\n'),
+      ['Text'],
+    ],
+    [
+      'slots in a [pipe.x.inputs] section, and no excluded key after the section ends',
+      [
+        '[pipe.speak.inputs]',
+        'voice = "VoiceSample"',
+        '',
+        '[pipe.speak]',
+        'voice = "Kore"',
+        'action = "Speak"',
+        '',
+        '[pipe.other.inputs]',
+        'action = "Text"',
+        '[[pipe.other.steps]]',
+        'action = "Summarize"',
+      ].join('\n'),
+      ['VoiceSample', 'Text'],
+    ],
+  ])('colours %s', (_label, text, expected) => {
+    const concepts = findTokensByScopeInLines(text, 'entity.name.type.concept.mthds');
+    expect(concepts.map((t) => t.text)).toEqual(expected);
   });
 
-  it('does NOT apply concept coloring to a PipeSpeechGen voice = "Kore"', () => {
-    const line = 'voice = "Kore"';
+  it('paints a [pipe.x.inputs] section header as a table header', () => {
+    const tokens = findTokensByScopeInLines('[pipe.speak.inputs]', 'support.type.property-name.table.mthds');
+    expect(tokens.map((t) => t.text)).toEqual(['pipe', 'speak', 'inputs']);
 
-    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
-    expect(concept.length).toBe(0);
-  });
-
-  it('does NOT apply concept coloring to a voice in an inline model setting', () => {
-    const line = 'model = { model = "gemini-tts", voice = "Kore" }';
-
-    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
-    expect(concept.length).toBe(0);
-  });
-
-  it('does NOT apply concept coloring to a PipeTranscribe language = "FR"', () => {
-    const line = 'language = "FR"';
-
-    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
-    expect(concept.length).toBe(0);
-  });
-
-  it('does NOT apply concept coloring to PipeTranscribe vocabulary entries', () => {
-    const line = 'vocabulary = ["Kore", "Pipelex", "Saint-Malo"]';
-
-    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
-    expect(concept.length).toBe(0);
-  });
-
-  it('still applies concept coloring to an audio pipe input named text', () => {
-    const line = 'inputs = { text = "Text" }';
-
-    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
-    expect(concept.map((t) => t.text)).toEqual(['Text']);
-  });
-
-  it('still applies concept coloring to input slots named voice and language', () => {
-    const line = 'inputs = { language = "Text", voice = "speech.VoiceSample", name = "Text[]" }';
-
-    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
-    expect(concept.map((t) => t.text)).toEqual(['Text', 'VoiceSample', 'Text']);
-  });
-
-  it('keeps the exclusions below the slot level of an expanded input slot', () => {
-    const line = 'inputs = { notes = { concept = "Text", description = "Notes" } }';
-
-    const concept = findTokensByScope(line, 'entity.name.type.concept.mthds');
-    expect(concept.map((t) => t.text)).toEqual(['Text']);
+    const brackets = findTokensByScopeInLines('[pipe.speak.inputs]', 'punctuation.definition.table.mthds');
+    expect(brackets.map((t) => t.text)).toEqual(['[', ']']);
   });
 });
 

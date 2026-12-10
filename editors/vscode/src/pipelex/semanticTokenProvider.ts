@@ -127,10 +127,10 @@ export class PipelexSemanticTokensProvider implements vscode.DocumentSemanticTok
             // an inline table, so a line opening with `[` is a table header, not a step.
             // A table header also opens or closes a `[pipe.<name>.inputs]` table. Under
             // one, a line holds input slots and nothing else, so it is scanned like a line
-            // of an `inputs = { … }` block, from slot depth, and owns the whole line. This
-            // is what colours `voice = "VoiceSample"` or `language = "Text"` there: the
-            // grammar paints neither key's value as a concept, and cannot tell a table's
-            // slots from a pipe's own `voice` or `language`.
+            // of an `inputs = { … }` block, from slot depth, and owns the whole line, so a
+            // slot's name and concept get their tokens there as in the inline form. The
+            // grammar colours the same concepts on its own (entry.ts, `pipeInputsSection`),
+            // with a header pattern that must stay the same as INPUTS_TABLE_HEADER.
             if (TABLE_HEADER_LINE.test(line)) {
                 stepsDepth = 0;
                 inputsTableDepth = INPUTS_TABLE_HEADER.test(line) ? 1 : 0;

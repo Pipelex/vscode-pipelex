@@ -258,9 +258,7 @@ const conceptValueEntry = {
 // is still painted as the concept it names. A nested table (the expanded slot
 // form, `notes = { concept = "Text", hints = { ... } }`) falls through to
 // #entryBegin and #value, so the exclusions apply again below the slot level.
-// The standard-table form, `[pipe.x.inputs]`, cannot be scoped by a TextMate
-// grammar and keeps the exclusions here; the semantic-token provider colours its
-// slots instead (semanticTokenProvider.ts, INPUTS_TABLE_HEADER).
+// The section form, `[pipe.x.inputs]`, gets the same treatment from 11c.
 const inputSlotConceptEntry = {
   name: "meta.entry.concept-value.mthds",
   match:
@@ -288,6 +286,40 @@ const inputsEntry = {
     { include: "#comment" },
     { match: ",", name: "punctuation.separator.table.inline.mthds" },
     inputSlotConceptEntry,
+    { include: "#entryBegin" },
+    { include: "#value" },
+  ],
+};
+
+// 11c. [pipe.x.inputs] (a pipe's input slots, section form)
+// The same slots as 11b, declared one per line under their own table header. The
+// region runs from the header to the next line opening a table header, `[` or `[[`,
+// and inside it a line's leading `slot = "Concept"` is always a concept, whatever
+// the slot is called. An expanded slot's inline table falls through to
+// #entryBegin and #value, so the exclusions apply again below the slot level.
+// The semantic-token provider colours the same slots (semanticTokenProvider.ts,
+// INPUTS_TABLE_HEADER), and the header pattern matches the one it uses.
+const sectionSlotConceptEntry = {
+  ...inputSlotConceptEntry,
+  match: `^${inputSlotConceptEntry.match}`,
+};
+export const pipeInputsSection = {
+  name: "meta.table.pipe-inputs.mthds",
+  begin: `^\\s*(\\[)(pipe\\.[a-z][a-z0-9_]*\\.inputs)(\\])`,
+  end: `(?=^\\s*\\[)`,
+  beginCaptures: {
+    1: { name: "punctuation.definition.table.mthds" },
+    2: {
+      patterns: [
+        { match: ANY_KEY, name: "support.type.property-name.table.mthds" },
+        { match: "\\.", name: "punctuation.separator.dot.mthds" },
+      ],
+    },
+    3: { name: "punctuation.definition.table.mthds" },
+  },
+  patterns: [
+    { include: "#comment" },
+    sectionSlotConceptEntry,
     { include: "#entryBegin" },
     { include: "#value" },
   ],
