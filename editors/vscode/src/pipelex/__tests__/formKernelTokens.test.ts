@@ -61,10 +61,12 @@ const RENDERER_STYLES = [
  * Set at runtime on the kernel's own elements, never by a stylesheet: by Radix
  * (`--radix-*`), and by the kernel's frame watch (`--mthds-frame-top` and
  * `--mthds-frame-bottom`, the part of a chat host's frame on screen, which fall
- * back to `0px`, the viewport's edges). Reading one the host has not defined
- * is correct and expected.
+ * back to `0px`, the viewport's edges) and by its transcript
+ * (`--mthds-transcript-player-height`, the height of the player a transcript's
+ * lines scroll under, which falls back to `0px`). Reading one the host has not
+ * defined is correct and expected.
  */
-const RUNTIME_TOKEN = /^--(radix|mthds-frame)-/;
+const RUNTIME_TOKEN = /^--(radix-|mthds-frame-|mthds-transcript-player-height$)/;
 
 /**
  * The kernel's optional tokens, outside its `theme.css` contract by design
@@ -75,7 +77,10 @@ const RUNTIME_TOKEN = /^--(radix|mthds-frame)-/;
  * wants: `--link` and `--selected` fall back through `--primary`,
  * `--panel-fill` and `--panel-edge` through `--card` and `--border`, all of
  * which the shell maps onto the graph palette, so they follow the in-graph
- * toggle already; the rest are a face, a weight, a tracking, a width or a
+ * toggle already, as does the audio player's band, `--mthds-audio-band-bg`,
+ * through `--card`; `--mthds-audio-sticky-top`, how far below a host's own
+ * sticky header the player sticks, falls back to `0px`, right for a panel with
+ * no such header; the rest are a face, a weight, a tracking, a width or a
  * shadow, which no theme changes. Defining one here would not merely be
  * redundant: `--heading-weight` alone stands for three different weights.
  */
@@ -90,6 +95,8 @@ const OPTIONAL_KERNEL_TOKENS = new Set([
     '--panel-edge-width',
     '--panel-shadow',
     '--action-shadow',
+    '--mthds-audio-band-bg',
+    '--mthds-audio-sticky-top',
 ]);
 
 /**
@@ -103,6 +110,7 @@ const OPTIONAL_COLOUR_FALLBACK: Record<string, string> = {
     '--selected': '--primary',
     '--panel-fill': '--card',
     '--panel-edge': '--border',
+    '--mthds-audio-band-bg': '--card',
 };
 
 /**
