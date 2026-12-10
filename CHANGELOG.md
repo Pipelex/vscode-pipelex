@@ -4,7 +4,7 @@
 
 ### Changed
 
-- **Bundled MTHDS schema follows pipelex v0.132.0, which holds a `PipeExtract`'s `page_views_dpi` to at least 1 (Breaking)**: `plxt`, the editor, `pipelex-tools-py` and `@pipelex/tools-wasm` now flag a `PipeExtract` whose `page_views_dpi` is `0` or below, as MTHDS 11.0.0 and pipelex refuse it, where they accepted any integer. Leave the key out to get the default resolution. Nothing else changes, so a bundle that linted before and sets no such value still lints.
+- **Bundled MTHDS schema and vendored MTHDS Test Corpus follow pipelex v0.134.0, which implements MTHDS 11.2.0 (Breaking)**: `plxt`, the editor, `pipelex-tools-py` and `@pipelex/tools-wasm` now accept a pipe's `action` and `hints` and the `file_formats` of a concept, a structure field and an input slot, which they flagged as unexpected keys, and flag a `PipeExtract` whose `page_views_dpi` is `0` or below, as MTHDS 11.0.0 and pipelex refuse it, where they accepted any integer. Leave that key out to get the default resolution. The schema is the one the pipelex v0.134.0 release generates, copied ahead of its publication on mthds.ai. It encodes none of 11.2.0's cross-field `file_formats` rules, such as a list that widens its base's formats, which pipelex's validation reports. The vendored corpus gains the audio and transcript entries and the 11.2.0 entries, each of which `plxt` must lint clean and format alike in process and through the binary.
 
 ### Fixed
 
