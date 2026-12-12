@@ -96,6 +96,8 @@ A missing pair is silent, because it is the ordinary case. Anything else — unr
 
 **The `.mthds` editor path is unchanged, and correctly so.** Its graph is built statically from bundle text, so there is no run data to show and the structure table is the right rendering. The reader is never consulted for one.
 
+**A dry run's graph shows no run status.** Since mthds-ui v0.71.0 `GraphViewer` marks no step of a graphspec whose `meta.mode` is `"dry"` as done, in either style, and its detail panels show no status, duration or run count for it, because a dry run mocks every output and runs nothing. `Pipelex: Show Run Graph` passes a run's graphspec through unchanged and sends no `statusMap`, so a dry run opened there draws its steps without status marks, where an earlier release marked each step as done; a live run's graph, and one written before pipelex stated a mode, draw as before. A `.mthds` graph is `meta.mode: "static"` and was never affected. `onNavigateToPipe` now also reports the status a node shows, which the adapter ignores, since it reads only the pipe code.
+
 **A failed node's `error` must be an MTHDS problem document.** Since mthds-ui v0.36.0 `GraphViewer` validates it, and a run graph whose failed node carries the `{ error_type, message, stack }` shape pipelex wrote before v0.90.0 is refused: the panel shows an alert saying the graph could not be drawn instead of the graph. The extension passes a run's graphspec through unchanged and does not convert the old shape, so such a file is redrawn by rerunning the method with pipelex v0.90.0 or later. A graphspec with no failed node draws whichever pipelex wrote it.
 
 ### Styling the panel: the form kernel's token map
