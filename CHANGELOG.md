@@ -1,5 +1,11 @@
 # Pipelex IDE Extension and `plxt` CLI Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **A dry run's graph shows no run status (Breaking)**: the extension moves `@pipelex/mthds-ui` from `0.69.0` to `0.71.0`. A graph opened with `Pipelex: Show Run Graph` on a dry run's `graphspec.json` (`meta.mode: "dry"`) no longer marks its steps as done, in either graph style, and the detail panel shows no status, duration or run count for them, since a dry run mocks every output and runs nothing; before, every step of a dry run read as done. A live run's graph and a `.mthds` graph draw as before. The form kernel behind the detail panel, `@pipelex/mthds-form`, rides along from `0.52` to `0.53`, which adds layout provenance to its generative layouts and reads no new theme token, so the webview's token map in `shell.css` is unchanged.
+
 ## [0.25.0] - 2026-12-10
 
 ### Changed

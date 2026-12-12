@@ -713,9 +713,9 @@ __metadata:
   languageName: node
   linkType: soft
 
-"@pipelex/mthds-form@npm:^0.52.0":
-  version: 0.52.0
-  resolution: "@pipelex/mthds-form@npm:0.52.0"
+"@pipelex/mthds-form@npm:^0.53.0":
+  version: 0.53.0
+  resolution: "@pipelex/mthds-form@npm:0.53.0"
   dependencies:
     "@json-render/core": "npm:^0.20.0"
     "@json-render/react": "npm:^0.20.0"
@@ -747,15 +747,15 @@ __metadata:
       optional: true
     react-dom:
       optional: true
-  checksum: cc0619db763cd145230ea1219d3ef857b811cdda70f5be8f4ade25724c0b60ae13621580566e0bdeebb72be9f3513135f67d3c62c566987594b66546e1643f73
+  checksum: a8b1e23d2eeb990fd22c171a59c2e890d10134bb6149b643e9cfc9aabef081c96666298dfaa2baadea0ebf1916014409fb91c74ef47fab7f38999b9f8cdcce1d
   languageName: node
   linkType: hard
 
-"@pipelex/mthds-ui@npm:0.69.0":
-  version: 0.69.0
-  resolution: "@pipelex/mthds-ui@npm:0.69.0"
+"@pipelex/mthds-ui@npm:0.71.0":
+  version: 0.71.0
+  resolution: "@pipelex/mthds-ui@npm:0.71.0"
   dependencies:
-    "@pipelex/mthds-form": "npm:^0.52.0"
+    "@pipelex/mthds-form": "npm:^0.53.0"
     "@xyflow/react": "npm:^12.5.0"
     elkjs: "npm:^0.11.1"
     mthds: "npm:^0.42.0"
@@ -771,7 +771,7 @@ __metadata:
       optional: true
     shiki:
       optional: true
-  checksum: 7185f896f4a3320e3d3a30df99886bad2856f0ba0f5afa905f2329916bd1c48eb4226f1fcd7a809027f3288c3d9bc90c87f7411e3034fcc8117a736b2bfbd64e
+  checksum: b2de7735459b75fb2324e80dc75ebce15b23e3d1cc308f442263706becf071b915a0cb0fbb7fcdccd6294815c7feaa0cf6f20b0cdaac69b2f64ef2977478130b
   languageName: node
   linkType: hard
 
@@ -6467,7 +6467,7 @@ __metadata:
   resolution: "pipelex@workspace:."
   dependencies:
     "@pipelex/lsp": "portal:../../js/lsp"
-    "@pipelex/mthds-ui": "npm:0.69.0"
+    "@pipelex/mthds-ui": "npm:0.71.0"
     "@pipelex/sdk": "npm:0.50.0"
     "@rollup/plugin-commonjs": "npm:^25.0.7"
     "@rollup/plugin-node-resolve": "npm:^15.2.3"
