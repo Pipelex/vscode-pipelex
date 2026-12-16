@@ -1,0 +1,23 @@
+CHANGELOG.md
+  s_c8d47beea838f5::t_bf72aa610f32a0 9-12
+editors/vscode/yarn.lock
+  s_c8d47beea838f5::t_8a3a6be9267195 3488-3489,3494,3858-3859,3865,4584-4585,4590,7180-7181,7184,7188-7190,7193,7740-7741,7748
+js/yarn.lock
+  s_c8d47beea838f5::t_023cc317c90ccd 1124-1125,1130,1587-1588,1593,2578-2579,2582,2722-2723,2730
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bba3c4e0b057a02be4989e0aeb7b88547537c34c",
+  "prompts": {},
+  "sessions": {
+    "s_c8d47beea838f5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d1be0f27-753b-4065-91fc-de462efa63ac",
+        "model": "unknown"
+      },
+      "human_author": "Thomas Hebrard <thomas@pipelex.com>"
+    }
+  }
+}
