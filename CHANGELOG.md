@@ -6,6 +6,10 @@
 
 - **A dry run's graph shows no run status (Breaking)**: the extension moves `@pipelex/mthds-ui` from `0.69.0` to `0.71.0`. A graph opened with `Pipelex: Show Run Graph` on a dry run's `graphspec.json` (`meta.mode: "dry"`) no longer marks its steps as done, in either graph style, and the detail panel shows no status, duration or run count for them, since a dry run mocks every output and runs nothing; before, every step of a dry run read as done. A live run's graph and a `.mthds` graph draw as before. The form kernel behind the detail panel, `@pipelex/mthds-form`, rides along from `0.52` to `0.53`, which adds layout provenance to its generative layouts and reads no new theme token, so the webview's token map in `shell.css` is unchanged.
 
+### Fixed
+
+- **Extension and build dependencies past their security advisories**: the extension now bundles `dompurify` 3.5.1 in the method graph, and the development locks of the extension and of the `js/` packages resolve `cross-spawn` 7.1.2, `glob` 13.0.7, `semver` 7.8.6 and 5.7.3, and `tar` 7.5.24, releases that fix the advisories raised against the versions they replace within their major lines.
+
 ## [0.25.0] - 2026-12-10
 
 ### Changed
