@@ -4,6 +4,7 @@
 
 ### Changed
 
+- **The MTHDS Test Corpus copy follows pipelex v0.138.2**: `test-data/mthds-corpus` gains the valid entries `controller_batch_shelf_books`, `feature_optionals_allergy_notice` and `feature_optionals_parcel_label`, and the invalid entries for an inadequate output multiplicity on a batch and on a condition, a batch item's list mismatching its input, an optional input with a required field and an optional input left unguarded, with the vocabulary's new `optional_input_required_field` tag, so the parity and corpus suites format and lint them too.
 - **A dry run's graph shows no run status (Breaking)**: the extension moves `@pipelex/mthds-ui` from `0.69.0` to `0.71.0`. A graph opened with `Pipelex: Show Run Graph` on a dry run's `graphspec.json` (`meta.mode: "dry"`) no longer marks its steps as done, in either graph style, and the detail panel shows no status, duration or run count for them, since a dry run mocks every output and runs nothing; before, every step of a dry run read as done. A live run's graph and a `.mthds` graph draw as before. The form kernel behind the detail panel, `@pipelex/mthds-form`, rides along from `0.52` to `0.53`, which adds layout provenance to its generative layouts and reads no new theme token, so the webview's token map in `shell.css` is unchanged.
 
 ### Fixed
