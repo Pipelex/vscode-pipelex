@@ -19,83 +19,19 @@ vi.mock('vscode', () => ({
     window: { showWarningMessage: vi.fn() },
 }));
 
-// ---------- @pipelex/sdk mock (classes defined inside the hoisted factory) ----------
-// The method tree itself is NOT mocked: `mthds`'s real lister lists the real
+// ---------- @pipelex/sdk mock: the client alone ----------
+// Only the client is replaced, so no test reaches a server. The error classes are
+// the SDK's own, so what the backend reads off one is what the SDK puts there, and
+// so is the check of the base URL: the real constructor runs on the same options.
+// The method tree is NOT mocked either: `mthds`'s real lister lists the real
 // directories each test writes, so what the backend hands the client is the tree
 // the standard's membership rule yields.
-vi.mock('@pipelex/sdk', () => {
-    // Mirror the real `@pipelex/sdk` constructor signatures (message-first, then the
-    // trailing options bag) so the call sites below type-check against the imported
-    // real classes, while the backend still reads `.status`/`.serverMessage`/
-    // `.statusText`/`.requestId`/`.problemDocument`. Like the real class,
-    // `requestId` comes from `options.details`, the typed members the client
-    // parsed (the body's `request_id` or the `X-Request-ID` header), and
-    // `problemDocument` is the decoded body whole.
-    class ApiResponseError extends Error {
-        public requestId: string | undefined;
-        public problemDocument: Record<string, unknown> | undefined;
-        constructor(
-            message: string,
-            public apiUrl: string,
-            public status: number,
-            public statusText: string,
-            public responseBody: string,
-            public errorType: string | undefined,
-            public serverMessage: string | undefined,
-            public validationErrors: any[] | undefined,
-            public code: string | undefined,
-            options?: { details?: { requestId?: string }; problemDocument?: Record<string, unknown> },
-        ) {
-            super(message);
-            this.name = 'ApiResponseError';
-            this.requestId = options?.details?.requestId;
-            this.problemDocument = options?.problemDocument;
-        }
-    }
-    class ApiUnreachableError extends Error {
-        constructor(
-            message: string,
-            public apiUrl: string,
-            public code: string | undefined,
-            _options?: { cause?: unknown },
-        ) {
-            super(message);
-            this.name = 'ApiUnreachableError';
-        }
-    }
-    class PipelineRequestError extends Error {
-        constructor(message: string) {
-            super(message);
-            this.name = 'PipelineRequestError';
-        }
-    }
-    class RequestArgumentError extends PipelineRequestError {
-        constructor(message: string, _options?: { cause?: unknown }) {
-            super(message);
-            this.name = 'RequestArgumentError';
-        }
-    }
-    class MethodFileTransferError extends PipelineRequestError {
-        public operation: string;
-        public code: string;
-        public status: number | undefined;
-        constructor(message: string, details: { operation: string; code: string; sha256?: string; path?: string; status?: number }) {
-            super(message);
-            this.name = 'MethodFileTransferError';
-            this.operation = details.operation;
-            this.code = details.code;
-            this.status = details.status;
-        }
-    }
+vi.mock('@pipelex/sdk', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@pipelex/sdk')>();
     class PipelexApiClient {
         constructor(options: any) {
             apiState.lastConstructorOptions = options;
-            // Mirror the real client: reject a non-host-only base URL (the common
-            // trigger is a pasted `/v1` path), throwing PipelineRequestError.
-            const url = new URL(options.baseUrl);
-            if (url.pathname !== '/' && url.pathname !== '') {
-                throw new PipelineRequestError(`Invalid API base URL "${options.baseUrl}": must be host-only.`);
-            }
+            new actual.PipelexApiClient(options);
         }
         async validate(source: any, allow: boolean, options?: { timeoutMs?: number; signal?: AbortSignal }) {
             apiState.lastValidateArgs = [source, allow];
@@ -109,29 +45,20 @@ vi.mock('@pipelex/sdk', () => {
             return apiState.version ? apiState.version() : { protocol_version: '1', implementation_version: '0.4.0' };
         }
     }
-    return {
-        PipelexApiClient,
-        ApiResponseError,
-        ApiUnreachableError,
-        PipelineRequestError,
-        RequestArgumentError,
-        MethodFileTransferError,
-    };
+    return { ...actual, PipelexApiClient };
 });
 
 import { ApiResponseError, ApiUnreachableError, MethodFileTransferError, RequestArgumentError } from '@pipelex/sdk';
 import { ApiValidationBackend } from '../validation/apiValidationBackend';
 
 // ---------- Compile-time conformance: lock the mock to the real @pipelex/sdk ----------
-// `vi.mock` swaps the SDK's runtime impl, but TypeScript still resolves these
-// `import type`s to the published `.d.ts`. The bindings below fail `yarn typecheck`
-// (strict, in `make check` + CI) if the SDK renames/removes any surface this mock
-// stands in for — so the mock cannot silently drift from the real contract. They do
-// NOT bind the mock's constructor argument order, nor the SDK's runtime behavior
-// (when the constructor throws, what a verdict/error actually carries, what a
-// timeout becomes): no suite here reaches the real SDK or a server, so those are
-// checked by hand against the published `.d.ts`/`.js` and a live API on every bump
-// (the `/bump-sdk` skill).
+// `vi.mock` swaps the client, but TypeScript still resolves these `import type`s to
+// the published `.d.ts`. The bindings below fail `yarn typecheck` (strict, in
+// `make check` + CI) if the SDK renames/removes any surface the mock client stands
+// in for, or any error field the backend reads. They do NOT bind what the client
+// does at runtime (what a verdict/error actually carries, what a timeout becomes):
+// no suite here reaches a server, so that is checked by hand against the published
+// `.d.ts`/`.js` and a live API on every bump (the `/bump-sdk` skill).
 import type {
     PipelexApiClient as RealPipelexApiClient,
     PipelexApiClientOptions,
@@ -151,9 +78,11 @@ type _ValidateOptions = Required<Pick<ValidateOptions, 'timeoutMs' | 'signal'>>;
 // Constructor option keys the backend passes must be the real option keys.
 type _ClientOptions = Required<Pick<PipelexApiClientOptions, 'baseUrl' | 'apiKey'>>;
 // Error fields the backend reads off these classes must exist on the real classes.
-type _ResponseErrorFields = Pick<RealApiResponseError, 'status' | 'statusText' | 'serverMessage' | 'requestId' | 'problemDocument'>;
-type _UnreachableErrorFields = Pick<RealApiUnreachableError, 'code'>;
-type _TransferErrorFields = Pick<RealMethodFileTransferError, 'code' | 'status'>;
+type _ResponseErrorFields = Pick<RealApiResponseError, 'status' | 'statusText' | 'responseBody' | 'requestId'>;
+// `networkCode` and `reason`, never `code`, which every SDK error has and which names
+// its problem: reading it here would compile and say the wrong thing.
+type _UnreachableErrorFields = Pick<RealApiUnreachableError, 'networkCode'>;
+type _TransferErrorFields = Pick<RealMethodFileTransferError, 'reason' | 'status'>;
 
 import { ApiCapabilityGate } from '../validation/apiCapabilityGate';
 import { AnalyzeAbortError, BackendError } from '../validation/backend';
@@ -192,6 +121,15 @@ function sentTreePaths(): string[] {
 
 function mockOutput() {
     return { appendLine: vi.fn() } as any;
+}
+
+/** The error the client throws for an answer: `body` is sent as JSON, or as it is when a string. */
+function apiError(status: number, statusText: string, body: unknown, options?: { baseUrl?: string; headers?: Record<string, string> }) {
+    const text = typeof body === 'string' ? body : JSON.stringify(body);
+    return new ApiResponseError(
+        `API POST /v1/validate failed (${status})`, options?.baseUrl ?? 'http://localhost:8081', status, statusText, text,
+        { headers: new Headers(options?.headers) },
+    );
 }
 
 function makeBackend(opts?: { baseUrl?: string; confirmRemote?: () => Promise<boolean>; token?: string }) {
@@ -351,7 +289,7 @@ describe('ApiValidationBackend', () => {
         apiState.validate = async () => {
             throw new MethodFileTransferError('Uploading a file of the method tree failed: storage answered HTTP 503, so validate was not sent.', {
                 operation: 'upload',
-                code: 'storage_error',
+                reason: 'storage_error',
                 status: 503,
             });
         };
@@ -362,7 +300,7 @@ describe('ApiValidationBackend', () => {
         expect(err.logMessage).toContain('(storage_error, HTTP 503)');
 
         apiState.validate = async () => {
-            throw new MethodFileTransferError('Storage gave no answer to an upload, so validate was not sent.', { operation: 'upload', code: 'unreachable' });
+            throw new MethodFileTransferError('Storage gave no answer to an upload, so validate was not sent.', { operation: 'upload', reason: 'unreachable' });
         };
         const unreachable = await analyze(makeBackend()).catch(e => e);
         expect(unreachable.kind).toBe('unreachable');
@@ -578,29 +516,44 @@ describe('ApiValidationBackend', () => {
         }
     });
 
-    it('treats a non-object 200 body (literal null) as an api-error BackendError, not a TypeError', async () => {
-        // The mthds client JSON.parses without shape-validating, so a 200 with body
-        // `null` resolves `report` to null. Reading `report.is_valid` would throw a
-        // TypeError that escapes to the generic error path — guard it as a malformed
-        // (no-verdict) response instead.
-        apiState.validate = async () => null;
+    it.each(['null', '<html>Welcome</html>', ''])('treats a 200 body that is no JSON object (%j) as a malformed verdict', async body => {
+        // The client refuses to hand such a body back, as the error of an answer it
+        // could not read, whose status is still the server's 200.
+        apiState.validate = async () => { throw apiError(200, 'OK', body); };
         const err = await analyze(makeBackend()).catch(e => e);
         expect(err).toBeInstanceOf(BackendError);
         expect(err.kind).toBe('api-error');
-        expect(err.logMessage).toMatch(/non-object/);
+        expect(err.logMessage).toMatch(/unreadable answer/);
+        expect(err.userMessage).toContain('malformed validation response');
     });
 
     it('maps a request-shape 422 (no verdict) to an api-error BackendError', async () => {
         // `/validate` never 422s a content verdict now — a 422 is a request-shape
         // problem (e.g. a `files` key that is not a tree path), surfaced as api-error.
-        apiState.validate = async () => { throw new ApiResponseError("files key 'a\\b.mthds' is not a tree path", 'http://localhost:8081', 422, 'Unprocessable Entity', '', 'ValidationError', "files key 'a\\b.mthds' is not a tree path", undefined, undefined); };
+        apiState.validate = async () => { throw apiError(422, 'Unprocessable Entity', { detail: "files key 'a\\b.mthds' is not a tree path" }); };
         const err = await analyze(makeBackend()).catch(e => e);
         expect(err).toBeInstanceOf(BackendError);
         expect(err.kind).toBe('api-error');
+        expect(err.userMessage).toBe("Pipelex API error at http://localhost:8081 (HTTP 422): files key 'a\\b.mthds' is not a tree path.");
+    });
+
+    it.each([
+        ['a gateway message', 413, 'Payload Too Large', { message: 'Request Too Long' }, 'Request Too Long'],
+        ['a message inside detail', 422, 'Unprocessable Entity', { detail: { message: 'bad files map' } }, 'bad files map'],
+        ["a proxy's HTML page", 502, 'Bad Gateway', '<html>nginx</html>', 'Bad Gateway'],
+    ])('shows what the server said when its answer is no problem document: %s', async (_name, status, statusText, body, said) => {
+        // The SDK words a problem of its own for such an answer. Its sentence, code
+        // and next step are not the server's, so neither the toast nor the log
+        // states them as if they were.
+        apiState.validate = async () => { throw apiError(status, statusText, body); };
+        const err = await analyze(makeBackend()).catch(e => e);
+        expect(err.kind).toBe('api-error');
+        expect(err.userMessage).toBe(`Pipelex API error at http://localhost:8081 (HTTP ${status}): ${said}.`);
+        expect(err.logMessage).toBe(`Pipelex API ${status} at http://localhost:8081: ${said}`);
     });
 
     it('maps a self-hosted 401 to an auth BackendError with a single Set-API-Key action', async () => {
-        apiState.validate = async () => { throw new ApiResponseError('unauthorized', 'http://localhost:8081', 401, 'Unauthorized', '', 'AuthError', 'unauthorized', undefined, undefined); };
+        apiState.validate = async () => { throw apiError(401, 'Unauthorized', { message: 'unauthorized' }); };
         const err = await analyze(makeBackend()).catch(e => e); // default baseUrl is localhost (self-hosted)
         expect(err).toBeInstanceOf(BackendError);
         expect(err.kind).toBe('auth');
@@ -613,7 +566,7 @@ describe('ApiValidationBackend', () => {
     });
 
     it('maps a hosted 401/403 to an auth BackendError with Set + Get-a-key actions', async () => {
-        apiState.validate = async () => { throw new ApiResponseError('forbidden', 'https://api.pipelex.com', 403, 'Forbidden', '', 'AuthError', 'forbidden', undefined, undefined); };
+        apiState.validate = async () => { throw apiError(403, 'Forbidden', { message: 'forbidden' }, { baseUrl: 'https://api.pipelex.com' }); };
         const err = await analyze(makeBackend({ baseUrl: 'https://api.pipelex.com' })).catch(e => e);
         expect(err).toBeInstanceOf(BackendError);
         expect(err.kind).toBe('auth');
@@ -665,7 +618,7 @@ describe('ApiValidationBackend', () => {
     );
 
     it('maps a 5xx to an api-error BackendError (server reached, errored)', async () => {
-        apiState.validate = async () => { throw new ApiResponseError('service unavailable', 'https://api.pipelex.com', 503, 'Service Unavailable', '', undefined, 'service unavailable', undefined, undefined); };
+        apiState.validate = async () => { throw apiError(503, 'Service Unavailable', { message: 'service unavailable' }, { baseUrl: 'https://api.pipelex.com' }); };
         const err = await analyze(makeBackend({ baseUrl: 'https://api.pipelex.com' })).catch(e => e);
         expect(err).toBeInstanceOf(BackendError);
         expect(err.kind).toBe('api-error');
@@ -675,25 +628,17 @@ describe('ApiValidationBackend', () => {
 
     it('shows the next step of the problem document a no-verdict answer carries', async () => {
         apiState.validate = async () => {
-            throw new ApiResponseError(
-                "The request's field 'files' does not match the route's schema.",
-                'http://localhost:8081', 422, 'Unprocessable Entity', '', undefined,
-                "The request's field 'files' does not match the route's schema.", undefined, 'request.invalid',
-                {
-                    details: { requestId: 'req_9' },
-                    problemDocument: {
-                        type: 'https://mthds.ai/errors/request.invalid',
-                        title: "The request does not match the route's schema",
-                        status: 422,
-                        code: 'request.invalid',
-                        domain: 'input',
-                        retry: 'no',
-                        detail: "The request's field 'files' does not match the route's schema.",
-                        next_step: { kind: 'change_input', detail: "Correct the field 'files' as the route's schema requires, then send the request again." },
-                        request_id: 'req_9',
-                    },
-                },
-            );
+            throw apiError(422, 'Unprocessable Entity', {
+                type: 'https://mthds.ai/errors/request.invalid',
+                title: "The request does not match the route's schema",
+                status: 422,
+                code: 'request.invalid',
+                domain: 'input',
+                retry: 'no',
+                detail: "The request's field 'files' does not match the route's schema.",
+                next_step: { kind: 'change_input', detail: "Correct the field 'files' as the route's schema requires, then send the request again." },
+                request_id: 'req_9',
+            });
         };
         const err = await analyze(makeBackend()).catch(e => e);
         expect(err).toBeInstanceOf(BackendError);
@@ -711,7 +656,7 @@ describe('ApiValidationBackend', () => {
 
     it("logs the server's request id with an API error, for support", async () => {
         apiState.validate = async () => {
-            throw new ApiResponseError('internal error', 'https://api.pipelex.com', 500, 'Internal Server Error', '', undefined, 'internal error', undefined, undefined, { details: { requestId: 'req_7f3a' } });
+            throw apiError(500, 'Internal Server Error', { message: 'internal error' }, { baseUrl: 'https://api.pipelex.com', headers: { 'X-Request-ID': 'req_7f3a' } });
         };
         const err = await analyze(makeBackend({ baseUrl: 'https://api.pipelex.com' })).catch(e => e);
         expect(err).toBeInstanceOf(BackendError);
@@ -723,9 +668,7 @@ describe('ApiValidationBackend', () => {
 
     it("logs the problem document's request id when the error carries none of its own", async () => {
         apiState.validate = async () => {
-            throw new ApiResponseError('internal error', 'https://api.pipelex.com', 500, 'Internal Server Error', '', undefined, 'internal error', undefined, undefined, {
-                problemDocument: { code: 'runtime.unexpected', detail: 'internal error', request_id: 'req_body' },
-            });
+            throw apiError(500, 'Internal Server Error', { code: 'runtime.unexpected', detail: 'internal error', request_id: 'req_body' }, { baseUrl: 'https://api.pipelex.com' });
         };
         const err = await analyze(makeBackend({ baseUrl: 'https://api.pipelex.com' })).catch(e => e);
         expect(err.logMessage).toBe('Pipelex API 500 at https://api.pipelex.com: internal error (code runtime.unexpected, request req_body)');
@@ -737,6 +680,8 @@ describe('ApiValidationBackend', () => {
         expect(err).toBeInstanceOf(BackendError);
         expect(err.kind).toBe('unreachable');
         expect(err.userMessage).toMatch(/is pipelex-api running/);
+        // The network failure, not the code of the problem the SDK builds for it.
+        expect(err.logMessage).toBe('Pipelex API unreachable at http://localhost:8081 (ECONNREFUSED)');
     });
 
     it('uses a network-flavored unreachable message for the hosted API (not "is pipelex-api running")', async () => {

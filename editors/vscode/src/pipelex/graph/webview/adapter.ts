@@ -1,5 +1,6 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+import { TOOLBAR_BUTTON, TOOLBAR_BUTTONS } from '@pipelex/mthds-ui';
 import type {
     GraphConfig,
     GraphStyleId,
@@ -82,6 +83,13 @@ let currentValidation: { state: ValidationState; issues: ValidationIssue[] } | n
 let reactFlowInstance: any = null;
 
 let lastSelectedPipeNode: { nodeId: string; pipeCode?: string; domainCode?: string } | null = null;
+
+// Every toolbar button but "Download as image", which cannot work here: the
+// library draws the picture in a frame it styles with an inline `<style>`, which
+// this webview's Content-Security-Policy refuses (`style-src` takes a nonce), so a
+// press would fail with nothing but a console line. A button a later mthds-ui
+// adds shows by itself.
+const SHOWN_TOOLBAR_BUTTONS = TOOLBAR_BUTTONS.filter(button => button !== TOOLBAR_BUTTON.DOWNLOAD);
 
 // --- Callbacks passed to GraphViewer ---
 
@@ -278,6 +286,7 @@ function App() {
         // `pipelex.graph.style` setting; a pick in the menu redraws the graph
         // in place and is persisted to that setting for the next open.
         styleMenu: true,
+        toolbarButtons: SHOWN_TOOLBAR_BUTTONS,
         onGraphStyleChange,
         onNavigateToPipe,
         onNodeSelect,

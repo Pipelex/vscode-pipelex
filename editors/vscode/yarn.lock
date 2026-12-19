@@ -713,9 +713,9 @@ __metadata:
   languageName: node
   linkType: soft
 
-"@pipelex/mthds-form@npm:^0.53.0":
-  version: 0.53.0
-  resolution: "@pipelex/mthds-form@npm:0.53.0"
+"@pipelex/mthds-form@npm:^0.56.0":
+  version: 0.56.1
+  resolution: "@pipelex/mthds-form@npm:0.56.1"
   dependencies:
     "@json-render/core": "npm:^0.20.0"
     "@json-render/react": "npm:^0.20.0"
@@ -734,7 +734,7 @@ __metadata:
     lucide-react: "npm:^0.462.0"
     marked: "npm:^18.0.11"
     modern-screenshot: "npm:^4.7.0"
-    mthds: "npm:^0.42.0"
+    mthds: "npm:^0.48.1"
     react-dropzone: "npm:^14.3.8"
     react-pdf: "npm:^11.1.0"
     tailwind-merge: "npm:^3.6.0"
@@ -747,18 +747,19 @@ __metadata:
       optional: true
     react-dom:
       optional: true
-  checksum: a8b1e23d2eeb990fd22c171a59c2e890d10134bb6149b643e9cfc9aabef081c96666298dfaa2baadea0ebf1916014409fb91c74ef47fab7f38999b9f8cdcce1d
+  checksum: 7575dc9d425d1a875499cc94c6ceac4ff833c1a79c96a10bd3e8e6b1b459bf7a958b1a06e83ca694be877fb2560b0e59ec965b9457b256d5a7ad2e170e4ec233
   languageName: node
   linkType: hard
 
-"@pipelex/mthds-ui@npm:0.71.0":
-  version: 0.71.0
-  resolution: "@pipelex/mthds-ui@npm:0.71.0"
+"@pipelex/mthds-ui@npm:0.81.0":
+  version: 0.81.0
+  resolution: "@pipelex/mthds-ui@npm:0.81.0"
   dependencies:
-    "@pipelex/mthds-form": "npm:^0.53.0"
+    "@pipelex/mthds-form": "npm:^0.56.0"
     "@xyflow/react": "npm:^12.5.0"
     elkjs: "npm:^0.11.1"
-    mthds: "npm:^0.42.0"
+    modern-screenshot: "npm:^4.7.0"
+    mthds: "npm:^0.48.0"
     smol-toml: "npm:^1.7.0"
   peerDependencies:
     react: ^19.2.3
@@ -771,20 +772,20 @@ __metadata:
       optional: true
     shiki:
       optional: true
-  checksum: b2de7735459b75fb2324e80dc75ebce15b23e3d1cc308f442263706becf071b915a0cb0fbb7fcdccd6294815c7feaa0cf6f20b0cdaac69b2f64ef2977478130b
+  checksum: e0f72c701c9cf221327a4bdaefb8738f23bab1017b44064046d96b7318265648bbae1c715468471b9f534b49350ee7f4e1a84a02b3dddc9be647ebc4fa24b2b9
   languageName: node
   linkType: hard
 
-"@pipelex/sdk@npm:0.50.0":
-  version: 0.50.0
-  resolution: "@pipelex/sdk@npm:0.50.0"
+"@pipelex/sdk@npm:0.90.0":
+  version: 0.90.0
+  resolution: "@pipelex/sdk@npm:0.90.0"
   dependencies:
-    mthds: "npm:^0.33.0"
+    mthds: "npm:^0.48.1"
     smol-toml: "npm:^1.6.0"
     undici: "npm:^7.29.1"
   bin:
     pipelex-sdk: dist/cli.js
-  checksum: a0e68f9743609e8f41c0f43b3d602748f5d31929fb73aa4a3ee52a113572fd76d5215c870eb79dd45509f55f32ed26ecc9f5fc1e0c609caa8f11bc7b92cd370f
+  checksum: f1f8fc584cfdcf5fab2e28e25176d6df2834056b3d43c8f51d996fa411f550b81e95ab2a497d0e7bf449cc27d7b57e4f9d1bf1a4407a6204bce2e6bcc896fb01
   languageName: node
   linkType: hard
 
@@ -5956,9 +5957,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"mthds@npm:^0.33.0":
-  version: 0.33.0
-  resolution: "mthds@npm:0.33.0"
+"mthds@npm:^0.48.0, mthds@npm:^0.48.1":
+  version: 0.48.1
+  resolution: "mthds@npm:0.48.1"
   dependencies:
     "@clack/prompts": "npm:^1.0.0"
     chalk: "npm:^5.4.1"
@@ -5966,31 +5967,12 @@ __metadata:
     ora: "npm:^8.2.0"
     posthog-node: "npm:^4.4.0"
     semver: "npm:^7.7.4"
-    smol-toml: "npm:^1.6.0"
+    smol-toml: "npm:^1.9.1"
     zod: "npm:^4.3.6"
   bin:
     mthds: dist/cli.js
     mthds-agent: dist/agent-cli.js
-  checksum: 7ddabb7c60308194c9baf3f6b1b315a1066e431036088571c8a5c70f23ac8d135b05eabe3d8aba708e9be61e9e1dd9073014ffb6f6a047044b827d5b8c722769
-  languageName: node
-  linkType: hard
-
-"mthds@npm:^0.42.0":
-  version: 0.42.0
-  resolution: "mthds@npm:0.42.0"
-  dependencies:
-    "@clack/prompts": "npm:^1.0.0"
-    chalk: "npm:^5.4.1"
-    commander: "npm:^13.1.0"
-    ora: "npm:^8.2.0"
-    posthog-node: "npm:^4.4.0"
-    semver: "npm:^7.7.4"
-    smol-toml: "npm:^1.6.0"
-    zod: "npm:^4.3.6"
-  bin:
-    mthds: dist/cli.js
-    mthds-agent: dist/agent-cli.js
-  checksum: 309b1358e036f2ad974e94120796ac2d470018bc80a42e13cc4072a4d2ba73562745573a48dde1f51cb502a597a2196fc03c2fa40ab7ff75203119816688a9f5
+  checksum: 11089df53e3abcb0a0c037997bad6e280dd50cf741446ccecf0ef80c8ed33b4363534d6cc01f361cc07b88e32117807db602b0aee9339a5afc2c9d5659f326ba
   languageName: node
   linkType: hard
 
@@ -6467,8 +6449,8 @@ __metadata:
   resolution: "pipelex@workspace:."
   dependencies:
     "@pipelex/lsp": "portal:../../js/lsp"
-    "@pipelex/mthds-ui": "npm:0.71.0"
-    "@pipelex/sdk": "npm:0.50.0"
+    "@pipelex/mthds-ui": "npm:0.81.0"
+    "@pipelex/sdk": "npm:0.90.0"
     "@rollup/plugin-commonjs": "npm:^25.0.7"
     "@rollup/plugin-node-resolve": "npm:^15.2.3"
     "@rollup/plugin-replace": "npm:^5.0.5"
@@ -6484,7 +6466,7 @@ __metadata:
     encoding: "npm:^0.1.13"
     esbuild: "npm:^0.28.2"
     fast-glob: "npm:^3.3.2"
-    mthds: "npm:^0.42.0"
+    mthds: "npm:^0.48.1"
     node-fetch: "npm:^3.3.2"
     react: "npm:^19.2.3"
     react-dom: "npm:^19.2.3"
@@ -7385,7 +7367,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"smol-toml@npm:^1.6.0, smol-toml@npm:^1.7.0":
+"smol-toml@npm:^1.6.0, smol-toml@npm:^1.7.0, smol-toml@npm:^1.9.1":
   version: 1.9.1
   resolution: "smol-toml@npm:1.9.1"
   checksum: 8acccf7bbc063f29405f58f5014ab39bf4eb9d7f0e000e5e3f140f7d4d6ead5696681a7c15260d1f2910213012c0af43b31a05bf94f704b0bdf39989fba08c02

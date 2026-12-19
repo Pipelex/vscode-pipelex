@@ -717,7 +717,7 @@
           ],
           "scope": "window",
           "default": "top-right",
-          "description": "Anchor for the method graph's floating toolbar (direction toggle, fold/expand, zoom, theme). Corner and top/bottom-center anchors render a horizontal bar; the two edge-center anchors render a vertical bar."
+          "description": "Anchor for the method graph's floating toolbar (direction menu, fold/expand, zoom, full screen, theme). Corner and top/bottom-center anchors render a horizontal bar; the two edge-center anchors render a vertical bar."
         },
         "pipelex.graph.style": {
           "type": "string",
@@ -872,12 +872,12 @@
   },
   "dependencies": {
     "@pipelex/lsp": "portal:../../js/lsp",
-    "@pipelex/mthds-ui": "npm:0.71.0",
-    "@pipelex/sdk": "0.50.0",
+    "@pipelex/mthds-ui": "npm:0.81.0",
+    "@pipelex/sdk": "0.90.0",
     "deep-equal": "^2.2.3",
     "encoding": "^0.1.13",
     "fast-glob": "^3.3.2",
-    "mthds": "^0.42.0",
+    "mthds": "^0.48.1",
     "node-fetch": "^3.3.2",
     "react": "^19.2.3",
     "react-dom": "^19.2.3",

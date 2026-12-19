@@ -72,7 +72,15 @@ There is no live listener for the setting. Editing `pipelex.graph.style` while a
 
 Three lists name the styles: mthds-ui's registry, the host's `GRAPH_STYLE_IDS` in `graphConfig.ts` (local, so the extension host never imports the webview package), and the setting's `enum`. `graphStyleSetting.test.ts` holds all three equal. A style mthds-ui adds later turns that test red on the bump that brings it in, rather than appearing in the menu, being written to a setting that flags it as invalid, and being refused on the next open.
 
+**The simple style says what each step is for, on a `.mthds` graph.** Since mthds-ui v0.79.0 a step's stage, task and stakes, an input's role and the highlighted thread of the method's subject are the MTHDS standard's default readings, which the static builder reads off the bundle's text and attaches to the graph as `readings`. A run's `graphspec.json` carries none, and names no bundle to read them from (see [Where the artifacts come from](#where-the-artifacts-come-from-and-which-view-gets-them)), so a run graph in the simple style draws its steps, statuses, decisions and values without stage bands, stakes, input roles or the thread, where earlier releases guessed them.
+
 Navigation and validation work the same in both styles. A simple-style step keeps its node id from the spec and carries its `pipeCode`, so clicking it jumps to the same declaration. The panel it opens is the simple style's own, since mthds-ui v0.45.0: what the step uses and produces in plain words, with the detailed style's panel folded under "Technical details". A validation issue pinned to a node the simple style does not draw, such as a binding step or a pipe inside a folded sub-method, badges the node drawn in its place; mthds-ui resolves that, and the extension fills the issue's target exactly as before.
+
+## The toolbar's buttons
+
+The toolbar is mthds-ui's, described in its `docs/graph-toolbar.md`. The Direction button opens a menu of Automatic, Top-down and Left-right; a graph opens in the direction `pipelex.graph.direction` sets, and a pick holds for the graph on screen only. Full screen fills the panel's tab rather than the screen, since VS Code does not give an extension's webview the browser's own full screen.
+
+**"Download as image" is left out.** The adapter passes `toolbarButtons` every button but that one, because it cannot work in this webview: the library draws the picture in a frame it styles with an inline `<style>`, which the panel's Content-Security-Policy refuses, so a press failed with nothing but a line in the webview's console. Offering it takes two changes: a policy that accepts that style, and the picture handed to the extension host to save through `GraphViewer`'s `saveFiles`, since the webviews of the oldest VS Code the extension supports also swallow the scripted link click a browser tab saves with.
 
 ## Data nodes and the detail panel
 
