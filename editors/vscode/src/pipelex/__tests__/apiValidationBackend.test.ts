@@ -524,7 +524,18 @@ describe('ApiValidationBackend', () => {
         expect(err).toBeInstanceOf(BackendError);
         expect(err.kind).toBe('api-error');
         expect(err.logMessage).toMatch(/unreadable answer/);
-        expect(err.userMessage).toContain('malformed validation response');
+        expect(err.userMessage).toContain('returned a response the extension cannot read');
+    });
+
+    it('does not blame the verdict when the version handshake is what could not be read', async () => {
+        apiState.limits = async () => { throw apiError(200, 'OK', '<html>Welcome</html>'); };
+        apiState.validate = async () => ({ is_valid: true });
+        const err = await analyze(makeBackend()).catch(e => e);
+        expect(err).toBeInstanceOf(BackendError);
+        expect(err.kind).toBe('api-error');
+        expect(err.userMessage).toContain('returned a response the extension cannot read');
+        expect(err.userMessage).not.toMatch(/validation|verdict/);
+        expect(apiState.lastValidateArgs).toBeNull();
     });
 
     it('maps a request-shape 422 (no verdict) to an api-error BackendError', async () => {
@@ -672,6 +683,14 @@ describe('ApiValidationBackend', () => {
         };
         const err = await analyze(makeBackend({ baseUrl: 'https://api.pipelex.com' })).catch(e => e);
         expect(err.logMessage).toBe('Pipelex API 500 at https://api.pipelex.com: internal error (code runtime.unexpected, request req_body)');
+    });
+
+    it("logs the request id of a gateway's answer that is no problem document", async () => {
+        apiState.validate = async () => {
+            throw apiError(502, 'Bad Gateway', { message: 'upstream unavailable', request_id: 'req_gw' });
+        };
+        const err = await analyze(makeBackend()).catch(e => e);
+        expect(err.logMessage).toBe('Pipelex API 502 at http://localhost:8081: upstream unavailable (request req_gw)');
     });
 
     it('maps ApiUnreachableError to a transport BackendError', async () => {

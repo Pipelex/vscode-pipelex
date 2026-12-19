@@ -78,7 +78,7 @@ Navigation and validation work the same in both styles. A simple-style step keep
 
 ## The toolbar's buttons
 
-The toolbar is mthds-ui's, described in its `docs/graph-toolbar.md`. The Direction button opens a menu of Automatic, Top-down and Left-right; a graph opens in the direction `pipelex.graph.direction` sets, and a pick holds for the graph on screen only. Full screen fills the panel's tab rather than the screen, since VS Code does not give an extension's webview the browser's own full screen.
+The toolbar is mthds-ui's, described in its `docs/graph-toolbar.md`. The Direction button opens a menu of Automatic, Top-down and Left-right; a graph opens in the direction `pipelex.graph.direction` sets, and a pick holds, saves included, until another file is opened in the panel. Full screen fills the panel's tab rather than the screen, since VS Code does not give an extension's webview the browser's own full screen.
 
 **"Download as image" is left out.** The adapter passes `toolbarButtons` every button but that one, because it cannot work in this webview: the library draws the picture in a frame it styles with an inline `<style>`, which the panel's Content-Security-Policy refuses, so a press failed with nothing but a line in the webview's console. Offering it takes two changes: a policy that accepts that style, and the picture handed to the extension host to save through `GraphViewer`'s `saveFiles`, since the webviews of the oldest VS Code the extension supports also swallow the scripted link click a browser tab saves with.
 

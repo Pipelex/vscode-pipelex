@@ -293,14 +293,14 @@ export class ApiValidationBackend implements ValidationBackend {
             // whose sentence and code the server never sent.
             const body = answerBody(err);
             const problem = readProblemSummary(body);
-            const facts = problemFacts(problem?.code, err.requestId ?? problem?.requestId);
+            const facts = problemFacts(problem?.code, bodyRequestId(body) ?? err.requestId);
             const said = serverMessage(body) ?? err.statusText;
             // A success the SDK could not read: a body that is not JSON, or not an object.
             if (err.status >= 200 && err.status < 300) {
                 throw new BackendError({
                     kind: 'api-error',
                     logMessage: `Pipelex API returned an unreadable answer at ${baseUrl}: ${err.message}${facts}`,
-                    userMessage: apiMalformedBodyMessage(baseUrl),
+                    userMessage: apiUnreadableAnswerMessage(baseUrl),
                 });
             }
             const logMessage = `Pipelex API ${err.status} at ${baseUrl}: ${said}${facts}`;
@@ -495,6 +495,16 @@ function answerBody(err: ApiResponseError): Record<string, unknown> | undefined 
 }
 
 /**
+ * The request id an error's body carries, problem document or not: a gateway's
+ * `{ message, request_id }` has one too, which the SDK reads off a problem
+ * document alone.
+ */
+function bodyRequestId(body: Record<string, unknown> | undefined): string | undefined {
+    const id = body?.request_id;
+    return typeof id === 'string' && id.length > 0 ? id : undefined;
+}
+
+/**
  * What the server said of its refusal: a problem document's `detail`, or the
  * `message` a gateway or a proxy answers with, at the top or inside `detail`.
  */
@@ -527,15 +537,15 @@ function apiInvalidContractMessage(baseUrl: string): string {
 }
 
 /**
- * Guidance for a 200 `/validate` body that is not a JSON object (an HTML page, a
- * literal `null`, a primitive). The server was reached and returned 200, but the body
- * is not a verdict at all — a backend/protocol breakdown, surfaced as an api-error
- * like the missing-`errors` case above.
+ * Guidance for a 2xx whose body the SDK could not read (an HTML page, a literal
+ * `null`, an empty body). Any request of a validation can end here, the version
+ * handshake as well as `/validate`, so the sentence names no route; the log line
+ * does. The server was reached, but what answered may not be the API at all.
  */
-function apiMalformedBodyMessage(baseUrl: string): string {
-    return `Pipelex API at ${baseUrl} returned a malformed validation response (not a JSON verdict) — ` +
-        `retry; if it persists, the pipelex-api server may be out of date, or switch ` +
-        `\`pipelex.backend\` to \`cli\`.`;
+function apiUnreadableAnswerMessage(baseUrl: string): string {
+    return `Pipelex API at ${baseUrl} returned a response the extension cannot read (not a JSON object) — ` +
+        `retry; if it persists, check that \`pipelex.api.baseUrl\` points at a Pipelex API and that no proxy ` +
+        `answers in its place, or switch \`pipelex.backend\` to \`cli\`.`;
 }
 
 /**
