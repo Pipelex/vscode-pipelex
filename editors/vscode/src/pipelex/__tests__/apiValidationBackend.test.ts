@@ -538,17 +538,9 @@ describe('ApiValidationBackend', () => {
         expect(apiState.lastValidateArgs).toBeNull();
     });
 
-    it('maps a request-shape 422 (no verdict) to an api-error BackendError', async () => {
-        // `/validate` never 422s a content verdict now — a 422 is a request-shape
-        // problem (e.g. a `files` key that is not a tree path), surfaced as api-error.
-        apiState.validate = async () => { throw apiError(422, 'Unprocessable Entity', { detail: "files key 'a\\b.mthds' is not a tree path" }); };
-        const err = await analyze(makeBackend()).catch(e => e);
-        expect(err).toBeInstanceOf(BackendError);
-        expect(err.kind).toBe('api-error');
-        expect(err.userMessage).toBe("Pipelex API error at http://localhost:8081 (HTTP 422): files key 'a\\b.mthds' is not a tree path.");
-    });
-
     it.each([
+        // `/validate` never 422s a content verdict: a 422 is a request-shape problem.
+        ['a bare detail', 422, 'Unprocessable Entity', { detail: "files key 'a\\b.mthds' is not a tree path" }, "files key 'a\\b.mthds' is not a tree path"],
         ['a gateway message', 413, 'Payload Too Large', { message: 'Request Too Long' }, 'Request Too Long'],
         ['a message inside detail', 422, 'Unprocessable Entity', { detail: { message: 'bad files map' } }, 'bad files map'],
         ["a proxy's HTML page", 502, 'Bad Gateway', '<html>nginx</html>', 'Bad Gateway'],
@@ -558,6 +550,7 @@ describe('ApiValidationBackend', () => {
         // states them as if they were.
         apiState.validate = async () => { throw apiError(status, statusText, body); };
         const err = await analyze(makeBackend()).catch(e => e);
+        expect(err).toBeInstanceOf(BackendError);
         expect(err.kind).toBe('api-error');
         expect(err.userMessage).toBe(`Pipelex API error at http://localhost:8081 (HTTP ${status}): ${said}.`);
         expect(err.logMessage).toBe(`Pipelex API ${status} at http://localhost:8081: ${said}`);
@@ -627,15 +620,6 @@ describe('ApiValidationBackend', () => {
             expect(apiState.lastValidateArgs).not.toBeNull();
         },
     );
-
-    it('maps a 5xx to an api-error BackendError (server reached, errored)', async () => {
-        apiState.validate = async () => { throw apiError(503, 'Service Unavailable', { message: 'service unavailable' }, { baseUrl: 'https://api.pipelex.com' }); };
-        const err = await analyze(makeBackend({ baseUrl: 'https://api.pipelex.com' })).catch(e => e);
-        expect(err).toBeInstanceOf(BackendError);
-        expect(err.kind).toBe('api-error');
-        // No request id on the error, so none in the log line.
-        expect(err.logMessage).not.toMatch(/request /);
-    });
 
     it('shows the next step of the problem document a no-verdict answer carries', async () => {
         apiState.validate = async () => {

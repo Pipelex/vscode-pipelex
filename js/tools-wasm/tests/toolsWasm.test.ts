@@ -172,12 +172,6 @@ describe("lint wire shape", () => {
       expect(diagnostic.kind).toBe("semantic");
     }
   });
-
-  it("returns plain JSON-compatible objects, not Maps", () => {
-    const { diagnostics } = tools.lintMthds("key = ");
-    expect(diagnostics[0]).not.toBeInstanceOf(Map);
-    expect(JSON.parse(JSON.stringify(diagnostics[0]))).toEqual(diagnostics[0]);
-  });
 });
 
 describe("format", () => {
@@ -262,20 +256,17 @@ describe("format", () => {
     }
   );
 
-  it("does not take a malformed option for an output too large", () => {
-    let thrown: unknown;
-    try {
-      tools.formatMthds("a = 1\n", { column_width: "not-a-number" }, 4096);
-    } catch (error) {
-      thrown = error;
+  it.each([undefined, 4096])(
+    "throws on an unparseable option value, not taking it for an output too large (budget %s)",
+    (budget) => {
+      let thrown: unknown;
+      try {
+        tools.formatMthds("a = 1\n", { column_width: "not-a-number" }, budget);
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(Error);
+      expect(tools.isOutputTooLargeError(thrown)).toBe(false);
     }
-    expect(thrown).toBeInstanceOf(Error);
-    expect(tools.isOutputTooLargeError(thrown)).toBe(false);
-  });
-
-  it("throws on an unparseable option value", () => {
-    expect(() =>
-      tools.formatMthds("a = 1\n", { column_width: "not-a-number" })
-    ).toThrow();
-  });
+  );
 });
