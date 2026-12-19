@@ -1,5 +1,6 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+import { TOOLBAR_BUTTON, TOOLBAR_BUTTONS } from '@pipelex/mthds-ui';
 import type {
     GraphConfig,
     GraphStyleId,
@@ -32,9 +33,9 @@ const _globalListener = function(event: MessageEvent) {
 window.addEventListener('message', _globalListener);
 
 // State managed by the adapter, passed as props to GraphViewer.
-// Direction and showControllers seeds live in `currentConfig` — GraphViewer
-// reads `config.direction` / `config.showControllers` as initial values and
-// owns those toggles internally afterward (mthds-ui v0.4+).
+// Direction and showControllers seeds live in `currentConfig`. GraphViewer reads
+// `config.showControllers` as an initial value and `config.direction` again for
+// every new GraphSpec, and owns both toggles in between.
 //
 // `currentGraph` is the graphspec together with the `/validate` artifacts the
 // host read from beside a run's graphspec: what the detail panel needs before it
@@ -81,7 +82,22 @@ let currentValidation: { state: ValidationState; issues: ValidationIssue[] } | n
 // Held so we can preserve the viewport across same-file refreshes.
 let reactFlowInstance: any = null;
 
+// The direction the host last sent, and the one the reader picked over it in the
+// toolbar's direction menu. GraphViewer opens every new GraphSpec in
+// `config.direction` and reports no pick, and a save always brings a new
+// GraphSpec, so the pick is read off the toolbar and sent back in as the
+// config's direction while the file stays the same.
+let hostDirection: GraphConfig['direction'];
+let pickedDirection: GraphConfig['direction'];
+
 let lastSelectedPipeNode: { nodeId: string; pipeCode?: string; domainCode?: string } | null = null;
+
+// Every toolbar button but "Download as image", which cannot work here: the
+// library draws the picture in a frame it styles with an inline `<style>`, which
+// this webview's Content-Security-Policy refuses (`style-src` takes a nonce), so a
+// press would fail with nothing but a console line. A button a later mthds-ui
+// adds shows by itself.
+const SHOWN_TOOLBAR_BUTTONS = TOOLBAR_BUTTONS.filter(button => button !== TOOLBAR_BUTTON.DOWNLOAD);
 
 // --- Callbacks passed to GraphViewer ---
 
@@ -145,6 +161,16 @@ function onValidationIssueClick(index: number) {
     vscode.postMessage({ type: 'navigateToError', index });
 }
 
+/**
+ * The direction menu's current choice, which mthds-ui puts on the menu's button
+ * as `data-direction` (its docs/graph-toolbar.md). Undefined while no toolbar is
+ * drawn, such as behind an error state.
+ */
+function shownDirectionChoice(): GraphConfig['direction'] {
+    const button = document.querySelector<HTMLElement>('#root [data-direction][data-drawn-direction]');
+    return button?.dataset.direction as GraphConfig['direction'];
+}
+
 // --- Message handling ---
 
 function handleMessage(event: { data: any }) {
@@ -206,6 +232,16 @@ function handleMessage(event: { data: any }) {
             ? { graphSpec: message.graphspec, ...(message.artifacts ?? {}) }
             : null;
         currentConfig = message.config || {};
+        // A pick in the direction menu outlives a save of the same file; another
+        // file opens in the configured direction.
+        if (isSameFile) {
+            const shown = shownDirectionChoice();
+            if (shown) pickedDirection = shown === hostDirection ? undefined : shown;
+        } else {
+            pickedDirection = undefined;
+        }
+        hostDirection = currentConfig.direction;
+        if (pickedDirection) currentConfig = { ...currentConfig, direction: pickedDirection };
         currentValidation = message.validation ?? null;
         if (message.config?.systemTheme) {
             currentSystemTheme = message.config.systemTheme;
@@ -245,8 +281,8 @@ function handleMessage(event: { data: any }) {
 
 function App() {
     // Defer mounting GraphViewer until setData arrives. The viewer reads
-    // `config.direction`, `config.showControllers`, and `config.foldMode` in
-    // useState initializers that only run on first render; if we mount with an
+    // `config.showControllers` and `config.foldMode` in useState initializers
+    // that only run on first render; if we mount with an
     // empty config (the pre-message state), those toggles latch to the
     // mthds-ui defaults and never pick up the host's preferences.
     //
@@ -278,6 +314,7 @@ function App() {
         // `pipelex.graph.style` setting; a pick in the menu redraws the graph
         // in place and is persisted to that setting for the next open.
         styleMenu: true,
+        toolbarButtons: SHOWN_TOOLBAR_BUTTONS,
         onGraphStyleChange,
         onNavigateToPipe,
         onNodeSelect,

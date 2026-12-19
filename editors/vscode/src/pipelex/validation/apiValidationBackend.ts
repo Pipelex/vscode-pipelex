@@ -9,12 +9,12 @@ import {
     PipelineRequestError,
     RequestArgumentError,
 } from '@pipelex/sdk';
-import type { PipelexValidationReport, PipelexValidationResult } from '@pipelex/sdk';
+import type { PipelexInvalidReport, PipelexValidationReport, PipelexValidationResult } from '@pipelex/sdk';
 import { listMethodTree, MethodTreeError, TreeLimitExceededError } from 'mthds';
 import type { MethodTree } from 'mthds';
 import { AnalyzeAbortError, BackendError } from './backend';
 import type { AnalyzeOptions, BackendErrorAction, BundleAnalysis, BundleRequest, ValidationBackend, ValidationOutcome } from './backend';
-import { asSentence, problemFacts, readProblemItems, readProblemSummary, withNextStep } from './problemItems';
+import { asSentence, isRecord, problemFacts, readProblemItems, readProblemSummary, withNextStep } from './problemItems';
 import { isHostedPipelexApi, PIPELEX_API_PROBLEM_ITEMS_VERSION, type ApiCapabilityGate } from './apiCapabilityGate';
 import { formatSemver } from './agentCliVersion';
 import { PIPELEX_PLATFORM_URL, SET_API_KEY_COMMAND } from './apiKey';
@@ -141,30 +141,16 @@ export class ApiValidationBackend implements ValidationBackend {
             this.handleError(err, baseUrl);
         }
 
-        // A 200 must carry a JSON object with `is_valid`. The `mthds` client
-        // JSON.parses the body without shape-validating it, so a `null`/primitive
-        // body slips through as `report` — and reading `report.is_valid` below would
-        // throw a TypeError that escapes `handleError` to the generic error path.
-        // Treat a non-object body as a malformed (no-verdict) response, mirroring the
-        // missing-`errors` contract violation handled further down.
-        if (report === null || typeof report !== 'object') {
-            throw new BackendError({
-                kind: 'api-error',
-                logMessage: `Pipelex API returned a non-object /validate body at ${baseUrl}`,
-                userMessage: apiMalformedBodyMessage(baseUrl),
-            });
-        }
-
         // 200-diagnostic: the verdict is in the body, not the status. An invalid
         // bundle is a produced verdict (`is_valid: false`), not a transport error.
         // (The extension tsconfig is `strict:false`, where boolean-literal
         // discriminants don't narrow — read `is_valid` and cast the arm explicitly.)
-        // The SDK still types the invalid arm as the `validation_errors[]` problem
-        // items replaced, so the items are read loosely off the body itself.
-        const body = report as unknown as Record<string, unknown>;
-        const warnings = readProblemItems(body.warnings);
+        // The SDK reads both lists member by member, skipping an entry that names no
+        // fault, and `readProblemItems` turns them into the item both backends share.
+        // An invalid verdict may carry warnings too, which the SDK does not type.
+        const warnings = readProblemItems((report as PipelexValidationReport).warnings);
         if (report.is_valid === false) {
-            const errors = readProblemItems(body.errors);
+            const errors = readProblemItems((report as PipelexInvalidReport).errors);
             // The runtime's structured-info invariant is total: an invalid verdict
             // ALWAYS carries a non-empty `errors[]`. An `is_valid: false` body with
             // no readable item is a backend/contract violation, NOT an empty invalid
@@ -301,10 +287,23 @@ export class ApiValidationBackend implements ValidationBackend {
             // one-click remedies; everything else (a request-shape 422, a bad
             // request, a 5xx) is a generic api-error.
             // The body is a problem document: its code names the situation, and the
-            // request id is what finds the server's log lines for this request.
-            const problem = readProblemSummary(err.problemDocument);
-            const facts = problemFacts(problem?.code, err.requestId ?? problem?.requestId);
-            const logMessage = `Pipelex API ${err.status} at ${baseUrl}: ${err.serverMessage ?? err.statusText}${facts}`;
+            // request id is what finds the server's log lines for this request. It is
+            // read off the body and not off `err.problem`, because the SDK words a
+            // problem of its own for an answer that carries none, such as a proxy's,
+            // whose sentence and code the server never sent.
+            const body = answerBody(err);
+            const problem = readProblemSummary(body);
+            const facts = problemFacts(problem?.code, bodyRequestId(body) ?? err.requestId);
+            const said = serverMessage(body) ?? err.statusText;
+            // A success the SDK could not read: a body that is not JSON, or not an object.
+            if (err.status >= 200 && err.status < 300) {
+                throw new BackendError({
+                    kind: 'api-error',
+                    logMessage: `Pipelex API returned an unreadable answer at ${baseUrl}: ${err.message}${facts}`,
+                    userMessage: apiUnreadableAnswerMessage(baseUrl),
+                });
+            }
+            const logMessage = `Pipelex API ${err.status} at ${baseUrl}: ${said}${facts}`;
             if (err.status === 401 || err.status === 403) {
                 throw new BackendError({
                     kind: 'auth',
@@ -316,14 +315,14 @@ export class ApiValidationBackend implements ValidationBackend {
             throw new BackendError({
                 kind: 'api-error',
                 logMessage,
-                userMessage: apiResponseMessage(err, baseUrl, problem?.nextStep),
+                userMessage: apiResponseMessage(err.status, said, baseUrl, problem?.nextStep),
             });
         }
 
         if (err instanceof ApiUnreachableError) {
             throw new BackendError({
                 kind: 'unreachable',
-                logMessage: `Pipelex API unreachable at ${baseUrl} (${err.code ?? 'network error'})`,
+                logMessage: `Pipelex API unreachable at ${baseUrl} (${err.networkCode ?? 'network error'})`,
                 userMessage: unreachableMessage(baseUrl),
             });
         }
@@ -333,9 +332,9 @@ export class ApiValidationBackend implements ValidationBackend {
         // signed link nor storage's body, by the SDK's own rule.
         if (err instanceof MethodFileTransferError) {
             throw new BackendError({
-                kind: err.code === 'unreachable' ? 'unreachable' : 'api-error',
+                kind: err.reason === 'unreachable' ? 'unreachable' : 'api-error',
                 logMessage: `Pipelex API at ${baseUrl}: uploading a file of the method tree failed ` +
-                    `(${err.code}${err.status === undefined ? '' : `, HTTP ${err.status}`}): ${err.message}`,
+                    `(${err.reason}${err.status === undefined ? '' : `, HTTP ${err.status}`}): ${err.message}`,
                 userMessage: asSentence(`Pipelex API at ${baseUrl}: ${err.message}`),
             });
         }
@@ -481,9 +480,38 @@ function unreachableMessage(baseUrl: string): string {
  * Non-auth API response (bad request, 5xx), with the next step its problem
  * document gives. Auth (401/403) is handled by {@link authMessage}.
  */
-function apiResponseMessage(err: ApiResponseError, baseUrl: string, nextStep: string | undefined): string {
-    const sentence = asSentence(`Pipelex API error at ${baseUrl} (HTTP ${err.status}): ${err.serverMessage ?? err.statusText}`);
-    return withNextStep(sentence, nextStep);
+function apiResponseMessage(status: number, said: string, baseUrl: string, nextStep: string | undefined): string {
+    return withNextStep(asSentence(`Pipelex API error at ${baseUrl} (HTTP ${status}): ${said}`), nextStep);
+}
+
+/** The JSON object an API error's answer carried, or undefined when its body is not one. */
+function answerBody(err: ApiResponseError): Record<string, unknown> | undefined {
+    try {
+        const body: unknown = JSON.parse(err.responseBody);
+        return isRecord(body) ? body : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+/**
+ * The request id an error's body carries, problem document or not: a gateway's
+ * `{ message, request_id }` has one too, which the SDK reads off a problem
+ * document alone.
+ */
+function bodyRequestId(body: Record<string, unknown> | undefined): string | undefined {
+    const id = body?.request_id;
+    return typeof id === 'string' && id.length > 0 ? id : undefined;
+}
+
+/**
+ * What the server said of its refusal: a problem document's `detail`, or the
+ * `message` a gateway or a proxy answers with, at the top or inside `detail`.
+ */
+function serverMessage(body: Record<string, unknown> | undefined): string | undefined {
+    const detail = body?.detail;
+    const candidates = [detail, isRecord(detail) ? detail.message : undefined, body?.message];
+    return candidates.find((value): value is string => typeof value === 'string' && value.length > 0);
 }
 
 /**
@@ -509,15 +537,15 @@ function apiInvalidContractMessage(baseUrl: string): string {
 }
 
 /**
- * Guidance for a 200 `/validate` body that is not a JSON object (e.g. literal
- * `null` or a primitive). The server was reached and returned 200, but the body
- * is not a verdict at all — a backend/protocol breakdown, surfaced as an api-error
- * like the missing-`errors` case above.
+ * Guidance for a 2xx whose body the SDK could not read (an HTML page, a literal
+ * `null`, an empty body). Any request of a validation can end here, the version
+ * handshake as well as `/validate`, so the sentence names no route; the log line
+ * does. The server was reached, but what answered may not be the API at all.
  */
-function apiMalformedBodyMessage(baseUrl: string): string {
-    return `Pipelex API at ${baseUrl} returned a malformed validation response (not a JSON verdict) — ` +
-        `retry; if it persists, the pipelex-api server may be out of date, or switch ` +
-        `\`pipelex.backend\` to \`cli\`.`;
+function apiUnreadableAnswerMessage(baseUrl: string): string {
+    return `Pipelex API at ${baseUrl} returned a response the extension cannot read (not a JSON object) — ` +
+        `retry; if it persists, check that \`pipelex.api.baseUrl\` points at a Pipelex API and that no proxy ` +
+        `answers in its place, or switch \`pipelex.backend\` to \`cli\`.`;
 }
 
 /**
