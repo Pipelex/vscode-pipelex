@@ -10,7 +10,7 @@
 
 ### Fixed
 
-- **Extension and build dependencies past their security advisories**: the extension now bundles `dompurify` 3.5.1 in the method graph, and the development locks of the extension and of the `js/` packages resolve `cross-spawn` 7.1.2, `glob` 13.0.7, `semver` 7.8.6 and 5.7.3, and `tar` 7.5.24, releases that fix the advisories raised against the versions they replace within their major lines.
+- **Extension and build dependencies past their security advisories**: the extension now bundles `dompurify` 3.5.1 in the method graph, and the development locks of the extension and of the `js/` packages resolve `cross-spawn` 7.1.2, `glob` 13.0.7, `semver` 7.8.6 and 5.7.3, `tar` 7.5.24, `axios` 1.22.0 and `vite` 7.3.8 in the extension's lock and 8.4.4 in the `js/` one, releases that fix the advisories raised against the versions they replace within their major lines.
 
 ## [0.25.0] - 2026-12-10
 
